@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    编译产物与 NuGet 包缓存统一放在项目目录下的 BatteryDisplay 子文件夹。
+    （此前因 C 盘空间不足放在 D 盘，现 C 盘空间恢复，已移回项目目录内。）
+  -->
+  <PropertyGroup>
+    <RestorePackagesPath>$(MSBuildProjectDirectory)\BatteryDisplay\packages</RestorePackagesPath>
+    <BaseOutputPath>$(MSBuildProjectDirectory)\BatteryDisplay\artifacts\bin\</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(MSBuildProjectDirectory)\BatteryDisplay\artifacts\obj\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

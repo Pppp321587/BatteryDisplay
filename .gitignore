@@ -1,0 +1,8 @@
+# 编译产物 / 依赖缓存 / 发布文件（重定向到项目目录下的 BatteryDisplay 子文件夹，均可重新生成）
+/BatteryDisplay/
+
+# 标准 .NET 忽略
+bin/
+obj/
+*.user
+.vs/
