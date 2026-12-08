@@ -42,7 +42,9 @@ public partial class App : System.Windows.Application
         _mainWindow = new MainWindow();
         InitTrayIcon();
 
-        _mainWindow.Show();
+        // 开机自启动时只进托盘，不显示主窗口
+        if (!e.Args.Contains("--autostart"))
+            _mainWindow.Show();
 
         _mouseProc = MouseHookProc;
         _mouseHook = SetWindowsHookEx(WhMouseLl, _mouseProc, GetModuleHandle(null), 0);

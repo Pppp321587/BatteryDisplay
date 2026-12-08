@@ -27,6 +27,7 @@ public class DeviceBattery : INotifyPropertyChanged
     private string _name = "";
     private int? _batteryLevel;
     private bool? _isCharging;
+    private bool _isExpanded;
 
     public string Name
     {
@@ -53,6 +54,42 @@ public class DeviceBattery : INotifyPropertyChanged
         DeviceCategory.Gamepad => "🎮",
         _ => "🔌",
     };
+
+    /// <summary>设备类型中文名（由 Category 计算）。</summary>
+    public string CategoryText => Category switch
+    {
+        DeviceCategory.Mouse => "鼠标",
+        DeviceCategory.Keyboard => "键盘",
+        DeviceCategory.Headset => "耳机",
+        DeviceCategory.Gamepad => "手柄",
+        _ => "其它",
+    };
+
+    /// <summary>是否展开详情副卡片。</summary>
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set
+        {
+            if (_isExpanded != value)
+            {
+                _isExpanded = value;
+                OnPropertyChanged(nameof(IsExpanded));
+            }
+        }
+    }
+
+    /// <summary>品牌。</summary>
+    public string Brand { get; set; } = "";
+
+    /// <summary>型号。</summary>
+    public string Model { get; set; } = "";
+
+    /// <summary>连接方式（蓝牙 BLE / USB 接收器）。</summary>
+    public string ConnectionType { get; set; } = "";
+
+    /// <summary>蓝牙地址（MAC）；非蓝牙设备可为 —。</summary>
+    public string Address { get; set; } = "";
 
     /// <summary>电量百分比 0~100，null 表示未知。</summary>
     public int? BatteryLevel
@@ -151,6 +188,21 @@ public class DeviceBattery : INotifyPropertyChanged
             "CONTROLLER" or "GAMEPAD" => DeviceCategory.Gamepad,
             _ => DeviceCategory.Other,
         };
+    }
+
+    /// <summary>从设备名解析品牌和型号：第一个词=品牌，其余=型号。</summary>
+    public static (string Brand, string Model) ParseBrandModel(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return ("未知", "未知");
+
+        var parts = name.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
+            return ("未知", "未知");
+
+        var brand = parts[0];
+        var model = parts.Length > 1 ? string.Join(" ", parts.Skip(1)) : "未知";
+        return (brand, model);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

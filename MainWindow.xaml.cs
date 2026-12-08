@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using BatteryDisplay.Models;
 using BatteryDisplay.Services;
@@ -19,6 +21,8 @@ public partial class MainWindow : Window
     private ICollectionView? _view;
     private DeviceCategory? _filterCategory; // null = 全部
     private bool _isRefreshing;
+    private bool _enterFromRight;
+    private readonly Dictionary<DeviceBattery, FrameworkElement> _cardElements = new();
 
     public ObservableCollection<DeviceBattery> Devices { get; } = new();
 
@@ -51,6 +55,16 @@ public partial class MainWindow : Window
 
         // 启动时先读取一次
         _ = RefreshDevicesAsync();
+
+        // 窗口从隐藏变为显示时，重新从左边滑入
+        IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is true)
+            {
+                _enterFromRight = false;
+                AnimateAllIn();
+            }
+        };
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -85,26 +99,35 @@ public partial class MainWindow : Window
 
         try
         {
-            var devices = await _bluetooth.GetDevicesAsync();
+            // 构建新的完整设备列表（BLE + 雷蛇）
+            var newList = new List<DeviceBattery>(await _bluetooth.GetDevicesAsync());
 
-            Devices.Clear();
-            foreach (var d in devices)
-                Devices.Add(d);
-
-            // 雷蛇设备：仅在其仍连接时显示（从 Synapse 日志读取电量与连接状态）
             var razer = RazerSynapseBatteryService.ReadLatest();
             if (razer?.IsConnected == true && razer.Value.Battery != null)
-                Devices.Add(new DeviceBattery
+            {
+                var razerName = razer.Value.Name ?? "雷蛇设备";
+                var (rBrand, rModel) = DeviceBattery.ParseBrandModel(razerName);
+                newList.Add(new DeviceBattery
                 {
-                    Name = razer.Value.Name ?? "雷蛇设备",
+                    Name = razerName,
                     BatteryLevel = razer.Value.Battery,
                     IsCharging = razer.Value.IsCharging,
-                    Category = DeviceBattery.RazerCategory(razer.Value.Category)
+                    Category = DeviceBattery.RazerCategory(razer.Value.Category),
+                    Brand = rBrand,
+                    Model = rModel,
+                    ConnectionType = "USB 接收器",
+                    Address = "—"
                 });
+            }
+
+            // 已存在→原地更新（不动画）；新增→加入（滑入）；消失→移除
+            _enterFromRight = false;
+            ReconcileDevices(newList);
         }
         catch
         {
             Devices.Clear();
+            _cardElements.Clear();
         }
         finally
         {
@@ -117,12 +140,60 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ReconcileDevices(List<DeviceBattery> newList)
+    {
+        var newNames = new HashSet<string>(newList.Select(d => d.Name));
+
+        // 移除已断开的设备
+        for (int i = Devices.Count - 1; i >= 0; i--)
+            if (!newNames.Contains(Devices[i].Name))
+                Devices.RemoveAt(i);
+
+        // 已存在→原地更新；新增→加入
+        foreach (var nd in newList)
+        {
+            var existing = Devices.FirstOrDefault(d => d.Name == nd.Name);
+            if (existing != null)
+            {
+                existing.BatteryLevel = nd.BatteryLevel;
+                existing.IsCharging = nd.IsCharging;
+            }
+            else
+            {
+                Devices.Add(nd);
+            }
+        }
+    }
+
     private void Tab_Checked(object sender, RoutedEventArgs e)
     {
-        if (sender is System.Windows.Controls.RadioButton rb)
-            _filterCategory = rb.Tag as DeviceCategory?;
-        _view?.Refresh();
-        UpdateEmptyHint();
+        if (sender is not System.Windows.Controls.RadioButton rb) return;
+        var newCategory = rb.Tag as DeviceCategory?;
+        if (newCategory == _filterCategory) return;
+
+        // 根据点击的类别在左还是右，决定动画方向
+        bool moveRight = CategoryOrder(newCategory) > CategoryOrder(_filterCategory);
+        _enterFromRight = moveRight;
+
+        AnimateOut(moveRight, () =>
+        {
+            _filterCategory = newCategory;
+            _view?.Refresh();
+            UpdateEmptyHint();
+        });
+    }
+
+    private static int CategoryOrder(DeviceCategory? category)
+    {
+        return category switch
+        {
+            null => 0,
+            DeviceCategory.Mouse => 1,
+            DeviceCategory.Keyboard => 2,
+            DeviceCategory.Headset => 3,
+            DeviceCategory.Gamepad => 4,
+            _ => 5, // Other
+        };
     }
 
     private void UpdateStatusBar()
@@ -163,6 +234,153 @@ public partial class MainWindow : Window
     private void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
         _ = RefreshDevicesAsync();
+    }
+
+    private void DeviceCard_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is DeviceBattery device)
+            device.IsExpanded = !device.IsExpanded;
+    }
+
+    private void DeviceCard_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement element) return;
+        if (element.DataContext is not DeviceBattery device) return;
+
+        // 用新的、可动画的 TranslateTransform（模板里的 Freezable 会被冻结，无法动画）
+        var transform = new TranslateTransform();
+        element.RenderTransform = transform;
+        _cardElements[device] = element;
+
+        // 计算展示索引（错峰用）
+        int index = 0;
+        if (_view != null)
+        {
+            var list = _view.Cast<DeviceBattery>().ToList();
+            index = list.IndexOf(device);
+        }
+        if (index < 0) index = 0;
+
+        double fromX = _enterFromRight ? 40 : -40;
+        var delay = TimeSpan.FromMilliseconds(index * 40);
+        var dur = TimeSpan.FromMilliseconds(250);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(fromX, 0, dur) { BeginTime = delay, EasingFunction = ease });
+        element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, dur) { BeginTime = delay });
+    }
+
+    private async void AnimateOut(bool moveRight, Action onCompleted)
+    {
+        if (_view == null || _view.IsEmpty)
+        {
+            onCompleted();
+            return;
+        }
+
+        var visible = _view.Cast<DeviceBattery>().ToList();
+        double exitX = moveRight ? -40 : 40;
+        double stagger = 30;
+        double duration = 180;
+        int count = 0;
+
+        foreach (var device in visible)
+        {
+            if (!_cardElements.TryGetValue(device, out var element)) continue;
+            if (element.RenderTransform is not TranslateTransform transform) continue;
+
+            var delay = TimeSpan.FromMilliseconds(count * stagger);
+            var dur = TimeSpan.FromMilliseconds(duration);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+
+            transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, exitX, dur) { BeginTime = delay, EasingFunction = ease });
+            element.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, dur) { BeginTime = delay });
+
+            count++;
+        }
+
+        var totalMs = count > 0 ? (count - 1) * stagger + duration + 40 : 0;
+        await Task.Delay(TimeSpan.FromMilliseconds(totalMs));
+
+        onCompleted();
+    }
+
+    private void AnimateAllIn()
+    {
+        if (_view == null) return;
+
+        var visible = _view.Cast<DeviceBattery>().ToList();
+        int index = 0;
+        var dur = TimeSpan.FromMilliseconds(250);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        foreach (var device in visible)
+        {
+            if (!_cardElements.TryGetValue(device, out var element)) continue;
+            if (element.RenderTransform is not TranslateTransform transform) continue;
+
+            var delay = TimeSpan.FromMilliseconds(index * 40);
+            transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-40, 0, dur) { BeginTime = delay, EasingFunction = ease });
+            element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, dur) { BeginTime = delay });
+            index++;
+        }
+    }
+
+    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (SettingsOverlay.Visibility == Visibility.Visible)
+            HideSettings();
+        else
+            ShowSettings();
+    }
+
+    private void SettingsOverlay_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        HideSettings();
+    }
+
+    private void ShowSettings()
+    {
+        // 打开面板前同步开关状态
+        AutoStartToggle.IsChecked = AutoStartService.IsEnabled();
+        SettingsOverlay.Visibility = Visibility.Visible;
+
+        var showDur = TimeSpan.FromMilliseconds(220);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        SettingsOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, showDur));
+
+        var scale = new DoubleAnimation(0, 1, showDur) { EasingFunction = ease };
+        SettingsScale.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
+        SettingsScale.BeginAnimation(ScaleTransform.ScaleYProperty, scale);
+    }
+
+    private void HideSettings()
+    {
+        var hideDur = TimeSpan.FromMilliseconds(160);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+
+        var fade = new DoubleAnimation(1, 0, hideDur);
+        fade.Completed += (_, _) =>
+        {
+            SettingsOverlay.Visibility = Visibility.Collapsed;
+            SettingsOverlay.BeginAnimation(OpacityProperty, null);
+            SettingsScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            SettingsScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        };
+        SettingsOverlay.BeginAnimation(OpacityProperty, fade);
+
+        var scale = new DoubleAnimation(1, 0, hideDur) { EasingFunction = ease };
+        SettingsScale.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
+        SettingsScale.BeginAnimation(ScaleTransform.ScaleYProperty, scale);
+    }
+
+    private void AutoStartToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (AutoStartToggle.IsChecked == true)
+            AutoStartService.Enable();
+        else
+            AutoStartService.Disable();
     }
 
     private void UpdateEmptyHint()
