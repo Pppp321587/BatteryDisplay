@@ -40,8 +40,10 @@ public class BluetoothBatteryService
             ct.ThrowIfCancellationRequested();
 
             var name = string.IsNullOrWhiteSpace(info.Name) ? "(未命名设备)" : info.Name;
-            var (battery, category, manufacturer, model, address) = await ReadDeviceInfoAsync(info.Id, ct);
+            var read = await ReadDeviceInfoAsync(info.Id, ct);
+            if (read == null) continue; // 未连接或超时，跳过
 
+            var (battery, category, manufacturer, model, address) = read.Value;
             var (parsedBrand, parsedModel) = DeviceBattery.ParseBrandModel(name);
 
             result.Add(new DeviceBattery
@@ -60,25 +62,29 @@ public class BluetoothBatteryService
     }
 
     /// <summary>带超时地读取单台设备的电量、外观类型、制造商、型号、地址。</summary>
-    private async Task<(int? Battery, DeviceCategory? Category, string? Manufacturer, string? Model, string Address)> ReadDeviceInfoAsync(string deviceId, CancellationToken ct)
+    private async Task<(int? Battery, DeviceCategory? Category, string? Manufacturer, string? Model, string Address)?> ReadDeviceInfoAsync(string deviceId, CancellationToken ct)
     {
         var task = ReadDeviceInfoCoreAsync(deviceId, ct);
         var completed = await Task.WhenAny(task, Task.Delay(DeviceTimeout));
 
         if (completed != task)
-            return (null, null, null, null, ""); // 超时
+            return null; // 超时
 
         return await task;
     }
 
-    private async Task<(int? Battery, DeviceCategory? Category, string? Manufacturer, string? Model, string Address)> ReadDeviceInfoCoreAsync(string deviceId, CancellationToken ct)
+    private async Task<(int? Battery, DeviceCategory? Category, string? Manufacturer, string? Model, string Address)?> ReadDeviceInfoCoreAsync(string deviceId, CancellationToken ct)
     {
         BluetoothLEDevice? device = null;
         try
         {
             device = await BluetoothLEDevice.FromIdAsync(deviceId);
-            if (device == null) return (null, null, null, null, "");
+            if (device == null) return null;
             ct.ThrowIfCancellationRequested();
+
+            // 在做任何 GATT 读取之前检测连接状态（GATT 读取会主动触发连接）
+            if (device.ConnectionStatus != BluetoothConnectionStatus.Connected)
+                return null;
 
             int? battery = await ReadBatteryAsync(device);
             DeviceCategory? category = await ReadAppearanceCategoryAsync(device);
@@ -89,7 +95,7 @@ public class BluetoothBatteryService
         }
         catch
         {
-            return (null, null, null, null, "");
+            return null;
         }
         finally
         {

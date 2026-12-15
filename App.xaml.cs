@@ -1,4 +1,5 @@
 ﻿using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
@@ -11,6 +12,8 @@ public partial class App : System.Windows.Application
     private Forms.NotifyIcon? _trayIcon;
     private BatteryPopupWindow? _popup;
     private DateTime _popupDeactivatedAt = DateTime.MinValue;
+    private Mutex? _mutex;
+    private EventWaitHandle? _showEvent;
 
     // 全局鼠标钩子：点击弹窗外任意处时关闭弹窗
     private delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
@@ -39,6 +42,29 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
+        // 单实例：若已在运行，通知已有实例显示主窗口，本实例退出
+        _mutex = new Mutex(true, "BatteryDisplay_SingleInstance", out bool createdNew);
+        if (!createdNew)
+        {
+            try { EventWaitHandle.OpenExisting("BatteryDisplay_ShowEvent")?.Set(); } catch { }
+            Shutdown();
+            return;
+        }
+
+        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "BatteryDisplay_ShowEvent");
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                while (true)
+                {
+                    _showEvent.WaitOne();
+                    Dispatcher.Invoke(ShowMainWindow);
+                }
+            }
+            catch { }
+        });
+
         _mainWindow = new MainWindow();
         InitTrayIcon();
 
@@ -58,10 +84,28 @@ public partial class App : System.Windows.Application
             Text = "设备电量",
             Visible = true
         };
-        _trayIcon.Click += (_, _) => TogglePopup();
+        _trayIcon.MouseClick += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Left)
+                TogglePopup();
+        };
         _trayIcon.DoubleClick += (_, _) => ShowMainWindow();
 
-        var menu = new Forms.ContextMenuStrip();
+        var menu = new Forms.ContextMenuStrip
+        {
+            Renderer = new RoundedMenuRenderer(new WhiteMenuColorTable(), 14),
+            Padding = new Forms.Padding(4),
+            ShowImageMargin = false,
+            ShowCheckMargin = false,
+            Font = new Drawing.Font("Microsoft YaHei UI", 9f),
+            ForeColor = Drawing.Color.FromArgb(0x33, 0x33, 0x33)
+        };
+        menu.Opened += (_, _) =>
+        {
+            using var path = RoundedMenuRenderer.CreateRoundedPath(menu.ClientRectangle, 14);
+            menu.Region = new Drawing.Region(path);
+        };
+
         menu.Items.Add("显示主窗口", null, (_, _) => ShowMainWindow());
         menu.Items.Add("刷新", null, (_, _) => _mainWindow?.RefreshDevices());
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -196,6 +240,86 @@ public partial class App : System.Windows.Application
             _mouseHook = IntPtr.Zero;
         }
         _trayIcon?.Dispose();
+        _showEvent?.Dispose();
+        _mutex?.Dispose();
         base.OnExit(e);
+    }
+
+    /// <summary>托盘菜单配色：白底、浅灰悬停。</summary>
+    private sealed class WhiteMenuColorTable : Forms.ProfessionalColorTable
+    {
+        public override Drawing.Color ToolStripDropDownBackground => Drawing.Color.White;
+        public override Drawing.Color ImageMarginGradientBegin => Drawing.Color.White;
+        public override Drawing.Color ImageMarginGradientMiddle => Drawing.Color.White;
+        public override Drawing.Color ImageMarginGradientEnd => Drawing.Color.White;
+        public override Drawing.Color MenuBorder => Drawing.Color.FromArgb(0xE0, 0xE0, 0xE0);
+        public override Drawing.Color MenuItemBorder => Drawing.Color.Transparent;
+        public override Drawing.Color MenuItemSelected => Drawing.Color.FromArgb(0xF0, 0xF0, 0xF0);
+        public override Drawing.Color MenuItemSelectedGradientBegin => Drawing.Color.FromArgb(0xF0, 0xF0, 0xF0);
+        public override Drawing.Color MenuItemSelectedGradientEnd => Drawing.Color.FromArgb(0xF0, 0xF0, 0xF0);
+        public override Drawing.Color MenuItemPressedGradientBegin => Drawing.Color.FromArgb(0xE8, 0xE8, 0xE8);
+        public override Drawing.Color MenuItemPressedGradientMiddle => Drawing.Color.FromArgb(0xE8, 0xE8, 0xE8);
+        public override Drawing.Color MenuItemPressedGradientEnd => Drawing.Color.FromArgb(0xE8, 0xE8, 0xE8);
+        public override Drawing.Color SeparatorDark => Drawing.Color.FromArgb(0xE0, 0xE0, 0xE0);
+        public override Drawing.Color SeparatorLight => Drawing.Color.FromArgb(0xE0, 0xE0, 0xE0);
+    }
+
+    /// <summary>托盘菜单渲染器：圆角白底 + 浅灰边框。</summary>
+    private sealed class RoundedMenuRenderer : Forms.ToolStripProfessionalRenderer
+    {
+        private readonly int _radius;
+
+        public RoundedMenuRenderer(Forms.ProfessionalColorTable table, int radius) : base(table)
+        {
+            _radius = radius;
+        }
+
+        protected override void OnRenderToolStripBackground(Forms.ToolStripRenderEventArgs e)
+        {
+            e.Graphics.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using var path = CreateRoundedPath(e.AffectedBounds, _radius);
+            using var brush = new Drawing.SolidBrush(Drawing.Color.White);
+            e.Graphics.FillPath(brush, path);
+        }
+
+        protected override void OnRenderToolStripBorder(Forms.ToolStripRenderEventArgs e)
+        {
+            e.Graphics.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            var rect = new Drawing.Rectangle(0, 0, e.AffectedBounds.Width - 1, e.AffectedBounds.Height - 1);
+            using var path = CreateRoundedPath(rect, _radius);
+            using var pen = new Drawing.Pen(Drawing.Color.FromArgb(0xE0, 0xE0, 0xE0));
+            e.Graphics.DrawPath(pen, path);
+        }
+
+        protected override void OnRenderMenuItemBackground(Forms.ToolStripItemRenderEventArgs e)
+        {
+            // 悬停/按下用浅灰高亮，覆盖默认蓝色
+            if (e.Item.Selected || e.Item.Pressed)
+            {
+                e.Graphics.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                var rect = new Drawing.Rectangle(2, 1, e.Item.Width - 5, e.Item.Height - 3);
+                using var path = CreateRoundedPath(rect, 5);
+                var c = e.Item.Pressed ? Drawing.Color.FromArgb(0xE5, 0xE5, 0xE5) : Drawing.Color.FromArgb(0xF0, 0xF0, 0xF0);
+                using var brush = new Drawing.SolidBrush(c);
+                e.Graphics.FillPath(brush, path);
+            }
+        }
+
+        public static Drawing.Drawing2D.GraphicsPath CreateRoundedPath(Drawing.Rectangle bounds, int radius)
+        {
+            var path = new Drawing.Drawing2D.GraphicsPath();
+            int d = radius * 2;
+            if (d <= 0 || bounds.Width < d || bounds.Height < d)
+            {
+                path.AddRectangle(bounds);
+                return path;
+            }
+            path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
+            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
+            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
+            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
     }
 }

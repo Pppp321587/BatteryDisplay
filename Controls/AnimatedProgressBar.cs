@@ -20,7 +20,8 @@ public class AnimatedProgressBar : System.Windows.Controls.ProgressBar
         _animating = true;
         var anim = new DoubleAnimation(oldValue, newValue, new Duration(TimeSpan.FromMilliseconds(400)))
         {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            FillBehavior = FillBehavior.Stop
         };
         anim.Completed += (_, _) => _animating = false;
         BeginAnimation(ValueProperty, anim);
