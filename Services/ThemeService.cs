@@ -1,35 +1,74 @@
 using System;
 using System.Windows;
 using Microsoft.Win32;
+using Media = System.Windows.Media;
 
 namespace BatteryDisplay.Services;
 
 /// <summary>主题模式：浅色 / 深色 / 跟随系统。</summary>
 public enum ThemeMode { Light, Dark, System }
 
-/// <summary>主题切换：通过替换 Application 合并字典实现；模式持久化到注册表。</summary>
+/// <summary>深色模式背景：苹果纯黑 / 当前深灰。</summary>
+public enum DarkBackgroundMode { AppleBlack, Gray }
+
+/// <summary>
+/// 主题切换与外观设置：
+/// - 主题：浅色 / 深色 / 跟随系统
+/// - 深色背景：苹果纯黑 / 当前深灰
+/// - 毛玻璃：半透明近似毛玻璃 / 纯色
+/// - 配色：苹果系统色 / 现有 Material 色
+/// 全部持久化到注册表。
+/// </summary>
 public static class ThemeService
 {
     private const string RegPath = @"Software\BatteryDisplay";
-    private const string RegValue = "ThemeMode";
+    private const string RegTheme = "ThemeMode";
+    private const string RegDarkBg = "DarkBackground";
+    private const string RegFrosted = "FrostedGlass";
+    private const string RegPalette = "PaletteMode";
 
     public static ThemeMode Mode { get; set; } = ThemeMode.Light;
+    public static DarkBackgroundMode DarkBackground { get; set; } = DarkBackgroundMode.AppleBlack;
+    public static bool FrostedGlass { get; set; } = true;
+    public static PaletteMode Palette { get; set; } = PaletteMode.Apple;
 
     public static void Load()
     {
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RegPath);
-            Mode = (key?.GetValue(RegValue) as string) switch
+
+            Mode = (key?.GetValue(RegTheme) as string) switch
             {
                 "Dark" => ThemeMode.Dark,
                 "System" => ThemeMode.System,
                 _ => ThemeMode.Light,
             };
+
+            DarkBackground = (key?.GetValue(RegDarkBg) as string) switch
+            {
+                "Gray" => DarkBackgroundMode.Gray,
+                _ => DarkBackgroundMode.AppleBlack,
+            };
+
+            FrostedGlass = (key?.GetValue(RegFrosted) as string) switch
+            {
+                "False" => false,
+                _ => true,
+            };
+
+            Palette = (key?.GetValue(RegPalette) as string) switch
+            {
+                "Material" => PaletteMode.Material,
+                _ => PaletteMode.Apple,
+            };
         }
         catch
         {
             Mode = ThemeMode.Light;
+            DarkBackground = DarkBackgroundMode.AppleBlack;
+            FrostedGlass = true;
+            Palette = PaletteMode.Apple;
         }
     }
 
@@ -38,25 +77,75 @@ public static class ThemeService
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(RegPath, writable: true);
-            key.SetValue(RegValue, Mode.ToString());
+            key.SetValue(RegTheme, Mode.ToString());
+            key.SetValue(RegDarkBg, DarkBackground.ToString());
+            key.SetValue(RegFrosted, FrostedGlass ? "True" : "False");
+            key.SetValue(RegPalette, Palette.ToString());
         }
         catch { }
     }
 
-    /// <summary>按当前模式应用主题（浅色/深色字典二选一）。</summary>
+    /// <summary>当前是否生效深色（跟随系统时看系统设置）。</summary>
+    public static bool IsDarkNow =>
+        Mode == ThemeMode.Dark || (Mode == ThemeMode.System && IsSystemDark());
+
+    /// <summary>应用主题：加载对应字典 + 覆盖强调色与毛玻璃表面。</summary>
     public static void Apply()
     {
         var app = System.Windows.Application.Current;
         if (app == null) return;
 
-        bool dark = Mode == ThemeMode.Dark || (Mode == ThemeMode.System && IsSystemDark());
+        bool dark = IsDarkNow;
 
-        var dict = new ResourceDictionary
+        string themePath = !dark
+            ? "Themes/LightTheme.xaml"
+            : (DarkBackground == DarkBackgroundMode.AppleBlack ? "Themes/DarkThemeApple.xaml" : "Themes/DarkTheme.xaml");
+
+        // 电量分色/强调色跟随配色方案
+        PaletteService.SetMode(Palette, dark);
+
+        var themeDict = new ResourceDictionary
         {
-            Source = new Uri(dark ? "Themes/DarkTheme.xaml" : "Themes/LightTheme.xaml", UriKind.Relative)
+            Source = new Uri(themePath, UriKind.Relative)
         };
+
+        // 覆盖字典：强调色（选中标签）+ 毛玻璃表面
+        var overrides = new ResourceDictionary();
+
+        var accent = new Media.SolidColorBrush(PaletteService.AccentColor);
+        accent.Freeze();
+        overrides["TabSelectedBrush"] = accent;
+
+        Media.Color cardColor = dark
+            ? (DarkBackground == DarkBackgroundMode.AppleBlack
+                ? Media.Color.FromRgb(0x1C, 0x1C, 0x1E)
+                : Media.Color.FromRgb(0x2A, 0x2A, 0x2A))
+            : Media.Color.FromRgb(0xFF, 0xFF, 0xFF);
+
+        // 毛玻璃开启：卡片表面半透明（近似毛玻璃）；关闭：纯色
+        Media.Color surfaceColor = FrostedGlass
+            ? Media.Color.FromArgb(0xCC, cardColor.R, cardColor.G, cardColor.B)
+            : cardColor;
+        var surface = new Media.SolidColorBrush(surfaceColor);
+        surface.Freeze();
+        overrides["FrostedSurfaceBrush"] = surface;
+
+        // 设置面板底色（iOS 分组列表风格：页面底色 + 白色/深色分组卡片）
+        Media.Color pageColor = dark
+            ? (DarkBackground == DarkBackgroundMode.AppleBlack
+                ? Media.Color.FromRgb(0x00, 0x00, 0x00)
+                : Media.Color.FromRgb(0x1E, 0x1E, 0x1E))
+            : Media.Color.FromRgb(0xF2, 0xF2, 0xF7);
+        Media.Color panelColor = FrostedGlass
+            ? Media.Color.FromArgb(0xE6, pageColor.R, pageColor.G, pageColor.B)
+            : pageColor;
+        var panelBrush = new Media.SolidColorBrush(panelColor);
+        panelBrush.Freeze();
+        overrides["SettingsPanelBrush"] = panelBrush;
+
         app.Resources.MergedDictionaries.Clear();
-        app.Resources.MergedDictionaries.Add(dict);
+        app.Resources.MergedDictionaries.Add(themeDict);
+        app.Resources.MergedDictionaries.Add(overrides);
     }
 
     /// <summary>Windows 当前是否为深色模式。</summary>

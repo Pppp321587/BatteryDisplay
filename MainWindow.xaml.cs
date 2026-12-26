@@ -7,6 +7,8 @@ using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using BatteryDisplay.Models;
 using BatteryDisplay.Services;
@@ -22,6 +24,8 @@ public partial class MainWindow : Window
     private DeviceCategory? _filterCategory; // null = 全部
     private bool _isRefreshing;
     private bool _enterFromRight;
+    private bool _syncingSettings;
+    private bool _darkBgRowShown;
     private readonly Dictionary<DeviceBattery, FrameworkElement> _cardElements = new();
 
     public ObservableCollection<DeviceBattery> Devices { get; } = new();
@@ -85,9 +89,9 @@ public partial class MainWindow : Window
         await RefreshDevicesAsync();
     }
 
-    private async Task RefreshDevicesAsync()
+    private async Task<bool> RefreshDevicesAsync()
     {
-        if (_isRefreshing) return;
+        if (_isRefreshing) return false;
         _isRefreshing = true;
         RefreshButton.IsEnabled = false;
 
@@ -138,6 +142,8 @@ public partial class MainWindow : Window
             UpdateTrayTooltip();
             CheckLowBattery();
         }
+
+        return true;
     }
 
     private void ReconcileDevices(List<DeviceBattery> newList)
@@ -210,25 +216,30 @@ public partial class MainWindow : Window
         if (Devices.Count == 0)
         {
             number = 0;
-            argb = unchecked((int)0xFF9E9E9E); // 灰
+            argb = ToArgb(PaletteService.UnknownColor); // 灰
             app.UpdateTrayTooltip("设备电量");
         }
         else if (Devices.Count == 1)
         {
             int level = Devices[0].BatteryLevel ?? 0;
             number = level;
-            argb = unchecked((int)(level > 60 ? 0xFF4CAF50 : (level >= 20 ? 0xFFFF9800 : 0xFFF44336))); // 绿/橙/红
+            argb = ToArgb(level > 60 ? PaletteService.HighColor
+                 : level >= 20 ? PaletteService.MidColor
+                 : PaletteService.LowColor); // 绿/橙/红
             app.UpdateTrayTooltip(string.Join("\n", Devices.Select(d => d.Name + " " + d.DisplayText)));
         }
         else
         {
             number = Devices.Count;
-            argb = unchecked((int)0xFF42A5F5); // 蓝（设备数量）
+            argb = ToArgb(PaletteService.AccentColor); // 强调色（设备数量）
             app.UpdateTrayTooltip(string.Join("\n", Devices.Select(d => d.Name + " " + d.DisplayText)));
         }
 
         app.UpdateTrayIcon(number, argb);
     }
+
+    private static int ToArgb(System.Windows.Media.Color c) =>
+        (c.A << 24) | (c.R << 16) | (c.G << 8) | c.B;
 
     private void CheckLowBattery()
     {
@@ -249,9 +260,47 @@ public partial class MainWindow : Window
         }
     }
 
-    private void RefreshButton_Click(object sender, RoutedEventArgs e)
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
-        _ = RefreshDevicesAsync();
+        SpinRefreshIcon();
+        if (await RefreshDevicesAsync())
+            FlashStatusBar();
+    }
+
+    /// <summary>点击刷新时「↻」图标转一圈。</summary>
+    private void SpinRefreshIcon()
+    {
+        var spin = new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(550))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut },
+            FillBehavior = FillBehavior.Stop
+        };
+        RefreshRotate.BeginAnimation(RotateTransform.AngleProperty, spin);
+    }
+
+    /// <summary>刷新完成后「上次更新」短暂变成强调色再渐变回原色，提示已更新。</summary>
+    private void FlashStatusBar()
+    {
+        if (TryFindResource("TabSelectedBrush") is not SolidColorBrush accent) return;
+        if (TryFindResource("TextMutedBrush") is not SolidColorBrush muted) return;
+
+        var brush = new SolidColorBrush(muted.Color);
+        StatusBar.Foreground = brush;
+
+        var flash = new ColorAnimationUsingKeyFrames
+        {
+            Duration = TimeSpan.FromMilliseconds(1200),
+            FillBehavior = FillBehavior.Stop
+        };
+        flash.KeyFrames.Add(new LinearColorKeyFrame(accent.Color, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        flash.KeyFrames.Add(new LinearColorKeyFrame(accent.Color, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(350))));
+        flash.KeyFrames.Add(new LinearColorKeyFrame(muted.Color, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1100))));
+        brush.BeginAnimation(SolidColorBrush.ColorProperty, flash);
+    }
+
+    private void SettingsDone_Click(object sender, RoutedEventArgs e)
+    {
+        HideSettings();
     }
 
     private void TitleBar_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -377,10 +426,18 @@ public partial class MainWindow : Window
 
     private void ShowSettings()
     {
-        // 打开面板前同步开关状态
+        // 打开面板前同步设置状态
+        _syncingSettings = true;
         AutoStartToggle.IsChecked = AutoStartService.IsEnabled();
         ThemeCombo.SelectedIndex = (int)ThemeService.Mode;
+        DarkBgCombo.SelectedIndex = (int)ThemeService.DarkBackground;
+        FrostToggle.IsChecked = ThemeService.FrostedGlass;
+        PaletteCombo.SelectedIndex = (int)ThemeService.Palette;
+        UpdateDarkBgRowVisibility(false);
+        _syncingSettings = false;
+
         SettingsOverlay.Visibility = Visibility.Visible;
+        UpdateFrostedBlur();
 
         var showDur = TimeSpan.FromMilliseconds(220);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -401,6 +458,7 @@ public partial class MainWindow : Window
         fade.Completed += (_, _) =>
         {
             SettingsOverlay.Visibility = Visibility.Collapsed;
+            MainContent.Effect = null;
             SettingsOverlay.BeginAnimation(OpacityProperty, null);
             SettingsScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             SettingsScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
@@ -410,6 +468,15 @@ public partial class MainWindow : Window
         var scale = new DoubleAnimation(1, 0, hideDur) { EasingFunction = ease };
         SettingsScale.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
         SettingsScale.BeginAnimation(ScaleTransform.ScaleYProperty, scale);
+    }
+
+    /// <summary>毛玻璃开启且设置面板打开时，模糊主内容形成毛玻璃观感。</summary>
+    private void UpdateFrostedBlur()
+    {
+        if (SettingsOverlay.Visibility == Visibility.Visible && ThemeService.FrostedGlass)
+            MainContent.Effect = new BlurEffect { Radius = 10, KernelType = KernelType.Gaussian };
+        else
+            MainContent.Effect = null;
     }
 
     private void AutoStartToggle_Click(object sender, RoutedEventArgs e)
@@ -422,10 +489,128 @@ public partial class MainWindow : Window
 
     private void ThemeCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
-        if (ThemeCombo.SelectedIndex < 0) return;
+        if (_syncingSettings || ThemeCombo.SelectedIndex < 0) return;
         ThemeService.Mode = (ThemeMode)ThemeCombo.SelectedIndex;
+        ApplyThemeAndSave();
+        UpdateDarkBgRowVisibility(true);
+    }
+
+    /// <summary>「深色背景」只在主题选为「深色」时显示；切换主题时带展开/收起动画。</summary>
+    private void UpdateDarkBgRowVisibility(bool animate)
+    {
+        bool show = ThemeCombo.SelectedIndex == (int)ThemeMode.Dark;
+        if (show == _darkBgRowShown) return;
+        _darkBgRowShown = show;
+
+        if (show)
+        {
+            DarkBgRow.Visibility = Visibility.Visible;
+            DarkBgSeparator.Visibility = Visibility.Visible;
+            if (animate)
+            {
+                AnimateHeight(DarkBgRow, 0, 44);
+                AnimateHeight(DarkBgSeparator, 0, 1);
+            }
+        }
+        else if (animate)
+        {
+            AnimateHeight(DarkBgRow, 44, 0, () =>
+            {
+                if (!_darkBgRowShown) { DarkBgRow.Visibility = Visibility.Collapsed; DarkBgRow.Height = 44; }
+            });
+            AnimateHeight(DarkBgSeparator, 1, 0, () =>
+            {
+                if (!_darkBgRowShown) { DarkBgSeparator.Visibility = Visibility.Collapsed; DarkBgSeparator.Height = 1; }
+            });
+        }
+        else
+        {
+            DarkBgRow.Visibility = Visibility.Collapsed;
+            DarkBgSeparator.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>高度渐变动画（结束后回落到基础值，由调用方保证基础值=终值）。</summary>
+    private static void AnimateHeight(FrameworkElement element, double from, double to, Action? completed = null)
+    {
+        element.BeginAnimation(FrameworkElement.HeightProperty, null);
+        element.Height = to;
+        var anim = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(220))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            FillBehavior = FillBehavior.Stop
+        };
+        if (completed != null) anim.Completed += (_, _) => completed();
+        element.BeginAnimation(FrameworkElement.HeightProperty, anim);
+    }
+
+    private void DarkBgCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_syncingSettings || DarkBgCombo.SelectedIndex < 0) return;
+        ThemeService.DarkBackground = (DarkBackgroundMode)DarkBgCombo.SelectedIndex;
+        ApplyThemeAndSave();
+    }
+
+    private void FrostToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_syncingSettings) return;
+        ThemeService.FrostedGlass = FrostToggle.IsChecked == true;
+        ApplyThemeAndSave();
+        UpdateFrostedBlur();
+    }
+
+    private void PaletteCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_syncingSettings || PaletteCombo.SelectedIndex < 0) return;
+        ThemeService.Palette = (PaletteMode)PaletteCombo.SelectedIndex;
+        ApplyThemeAndSave();
+    }
+
+    private void ApplyThemeAndSave()
+    {
+        // 先给旧界面拍一张快照，主题切换后让快照淡出，形成平滑的颜色过渡
+        var snapshot = CaptureRootSnapshot();
+
         ThemeService.Save();
         ThemeService.Apply();
+
+        // 配色变化后刷新设备电量颜色与托盘图标颜色
+        foreach (var d in Devices)
+            d.RefreshLevelBrush();
+        UpdateTrayTooltip();
+
+        if (snapshot != null) PlayThemeFade(snapshot);
+    }
+
+    private RenderTargetBitmap? CaptureRootSnapshot()
+    {
+        if (RootBorder.ActualWidth <= 0 || RootBorder.ActualHeight <= 0) return null;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        int width = (int)Math.Ceiling(RootBorder.ActualWidth * dpi.DpiScaleX);
+        int height = (int)Math.Ceiling(RootBorder.ActualHeight * dpi.DpiScaleY);
+        var rtb = new RenderTargetBitmap(width, height, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        rtb.Render(RootBorder);
+        rtb.Freeze();
+        return rtb;
+    }
+
+    private void PlayThemeFade(RenderTargetBitmap snapshot)
+    {
+        ThemeFadeImage.Source = snapshot;
+        ThemeFadeImage.Opacity = 1;
+        ThemeFadeImage.Visibility = Visibility.Visible;
+
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(320))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        fade.Completed += (_, _) =>
+        {
+            ThemeFadeImage.Visibility = Visibility.Collapsed;
+            ThemeFadeImage.Source = null;
+            ThemeFadeImage.BeginAnimation(OpacityProperty, null);
+        };
+        ThemeFadeImage.BeginAnimation(OpacityProperty, fade);
     }
 
     private void UpdateEmptyHint()

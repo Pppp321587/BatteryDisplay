@@ -5,10 +5,10 @@
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
         Topmost="True" ShowActivated="True"
         SizeToContent="WidthAndHeight" Background="Transparent" AllowsTransparency="True">
-    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8"
-            Padding="16,12" MinWidth="200" MaxWidth="320">
+    <Border Background="{DynamicResource FrostedSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12"
+            Padding="16,14" MinWidth="200" MaxWidth="320">
         <StackPanel>
-            <TextBlock Text="设备电量" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8"/>
+            <TextBlock Text="设备电量" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,10"/>
             <ItemsControl x:Name="DeviceItems">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>

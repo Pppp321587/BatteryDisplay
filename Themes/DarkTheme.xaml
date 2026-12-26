@@ -11,10 +11,11 @@
     <SolidColorBrush x:Key="ButtonHoverBrush" Color="#3D3D3D"/>
     <SolidColorBrush x:Key="TabBackgroundBrush" Color="#2A2A2A"/>
     <SolidColorBrush x:Key="TabHoverBrush" Color="#3A3A3A"/>
-    <SolidColorBrush x:Key="TabSelectedBrush" Color="#E8E8E8"/>
+    <SolidColorBrush x:Key="TabSelectedBrush" Color="#2196F3"/>
     <SolidColorBrush x:Key="TabForegroundBrush" Color="#B0B0B0"/>
     <SolidColorBrush x:Key="TabSelectedForegroundBrush" Color="#1E1E1E"/>
     <SolidColorBrush x:Key="OverlayBackgroundBrush" Color="#88000000"/>
     <SolidColorBrush x:Key="ToggleTrackBrush" Color="#3A3A3A"/>
     <SolidColorBrush x:Key="ToggleThumbBrush" Color="#E8E8E8"/>
+    <SolidColorBrush x:Key="ToggleOnBrush" Color="#34C759"/>
 </ResourceDictionary>

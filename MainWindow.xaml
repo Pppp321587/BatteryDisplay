@@ -17,12 +17,12 @@
         <Style x:Key="TabButton" TargetType="RadioButton">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Foreground" Value="{DynamicResource TabForegroundBrush}"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontSize" Value="14"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd" Background="{DynamicResource TabBackgroundBrush}" CornerRadius="16" Padding="14,6">
+                        <Border x:Name="Bd" Background="{DynamicResource TabBackgroundBrush}" CornerRadius="17" Padding="16,7">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -56,7 +56,7 @@
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Track" Property="Background" Value="#4CAF50"/>
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource ToggleOnBrush}"/>
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
@@ -98,6 +98,9 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBrush}"/>
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -134,11 +137,124 @@
             <Setter Property="Padding" Value="12,0"/>
             <Setter Property="Margin" Value="0"/>
         </Style>
+
+        <!-- 设置面板：iOS 风格下拉选项 -->
+        <Style x:Key="AppleComboBoxItem" TargetType="ComboBoxItem">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="7" Padding="12,8" Margin="0,1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter VerticalAlignment="Center"
+                                                  Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  ContentStringFormat="{TemplateBinding ContentStringFormat}"/>
+                                <TextBlock x:Name="Check" Grid.Column="1" Text="✓" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TabSelectedBrush}" VerticalAlignment="Center"
+                                           Margin="14,0,0,0" Visibility="Collapsed"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource TabSelectedBrush}"/>
+                                <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="AppleComboBox" TargetType="ComboBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="ItemContainerStyle" Value="{StaticResource AppleComboBoxItem}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="ToggleButton" Focusable="False" ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Bd" Background="Transparent" CornerRadius="7" Padding="10,6,16,6">
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <ContentPresenter Content="{Binding SelectedItem.Content, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                                  ContentTemplate="{Binding ItemTemplate, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                                  TextElement.Foreground="{DynamicResource TextSecondaryBrush}"
+                                                                  TextElement.FontSize="14" VerticalAlignment="Center"/>
+                                                <Path Data="M 0 0 L 4.5 4.5 L 9 0" Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.8"
+                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                      VerticalAlignment="Center" Margin="6,2,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBrush}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBrush}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <Popup x:Name="PART_Popup" Placement="Bottom" HorizontalOffset="-10" AllowsTransparency="True" Focusable="False"
+                                   PopupAnimation="Fade" IsOpen="{TemplateBinding IsDropDownOpen}">
+                                <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                        CornerRadius="12" Padding="6" Margin="10,6,10,12"
+                                        Width="{Binding PlacementTarget.ActualWidth, RelativeSource={RelativeSource AncestorType=Popup}}"
+                                        MinWidth="140">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="18" ShadowDepth="2" Opacity="0.18" Color="#000000"/>
+                                    </Border.Effect>
+                                    <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 配色选项：颜色预览点 + 文字 -->
+        <DataTemplate x:Key="PaletteItemTemplate">
+            <StackPanel Orientation="Horizontal">
+                <Ellipse Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <Ellipse.Style>
+                        <Style TargetType="Ellipse">
+                            <Setter Property="Fill" Value="#2196F3"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding}" Value="深蓝">
+                                    <Setter Property="Fill" Value="#007AFF"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Ellipse.Style>
+                </Ellipse>
+                <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+            </StackPanel>
+        </DataTemplate>
     </Window.Resources>
 
-    <Border CornerRadius="12" Background="{DynamicResource WindowBackgroundBrush}"
+    <Grid>
+    <Border x:Name="RootBorder" CornerRadius="14" Background="{DynamicResource WindowBackgroundBrush}"
             BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
         <Grid>
+            <Grid x:Name="MainContent">
             <Grid.RowDefinitions>
                 <RowDefinition Height="42"/>
                 <RowDefinition Height="*"/>
@@ -151,15 +267,10 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <Grid Grid.Column="0" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown" Background="Transparent">
-                    <TextBlock Text="设备电量" FontSize="14" FontWeight="SemiBold"
+                    <TextBlock Text="设备电量" FontSize="15" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="16,0,0,0"/>
                 </Grid>
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
-                    <Button x:Name="RefreshButton" Content="刷新" Style="{StaticResource FlatButton}"
-                            FontSize="13" Padding="14,0" Margin="0,0,4,0" VerticalAlignment="Center"
-                            Click="RefreshButton_Click">
-                        <Button.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Button.RenderTransform>
-                    </Button>
                     <Button x:Name="MinimizeButton" Content="—" Style="{StaticResource TitleBarButton}" Click="MinimizeButton_Click">
                         <Button.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Button.RenderTransform>
                     </Button>
@@ -208,8 +319,8 @@
                         </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Margin="0,0,0,10" Loaded="DeviceCard_Loaded">
-                                    <Border Background="{DynamicResource CardBackgroundBrush}" CornerRadius="10" Padding="14,0" Cursor="Hand" MouseLeftButtonDown="DeviceCard_Click">
+                                <StackPanel Margin="0,0,0,12" Loaded="DeviceCard_Loaded">
+                                    <Border Background="{DynamicResource CardBackgroundBrush}" CornerRadius="12" Padding="16,0" Cursor="Hand" MouseLeftButtonDown="DeviceCard_Click">
                                         <Border.Effect>
                                             <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.12" Color="#000000"/>
                                         </Border.Effect>
@@ -220,18 +331,18 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="{Binding Icon}" FontSize="16" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                                <TextBlock Text="{Binding Name}" FontSize="15" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                <TextBlock Text="{Binding Name}" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"
                                                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                                 <controls:BatteryIcon Level="{Binding BarValue, Mode=OneWay}" Fill="{Binding LevelBrush, Mode=OneWay}"/>
-                                                <TextBlock Text="{Binding DisplayText}" FontSize="15" FontWeight="Bold"
+                                                <TextBlock Text="{Binding DisplayText}" FontSize="14" FontWeight="Bold"
                                                            Foreground="{Binding LevelBrush, Mode=OneWay}" Margin="10,0,0,0" MinWidth="44"
                                                            TextAlignment="Right"/>
                                             </StackPanel>
                                         </Grid>
                                     </Border>
-                                    <Border x:Name="SubCard" Background="{DynamicResource SubCardBackgroundBrush}" CornerRadius="10" Height="0" Opacity="0" Margin="0,4,0,0">
+                                    <Border x:Name="SubCard" Background="{DynamicResource SubCardBackgroundBrush}" CornerRadius="12" Height="0" Opacity="0" Margin="0,4,0,0">
                                         <StackPanel Margin="14,10">
                                             <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"><Run Text="品牌："/><Run Text="{Binding Brand, Mode=OneWay}"/></TextBlock>
                                             <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"><Run Text="型号："/><Run Text="{Binding Model, Mode=OneWay}"/></TextBlock>
@@ -275,58 +386,159 @@
                                IsHitTestVisible="False"/>
                 </Grid>
 
-                <!-- 底部状态栏 + 设置按钮 -->
-                <Grid Grid.Row="2" Margin="0,10,0,0">
+                <!-- 底部状态栏 + 刷新/设置按钮 -->
+                <Grid Grid.Row="2" Margin="0,8,0,0">
                     <TextBlock x:Name="StatusBar" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
                                Text="上次更新：--" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                    <Button x:Name="SettingsButton" Content="⚙" Style="{StaticResource FlatButton}"
-                            HorizontalAlignment="Right" FontSize="18" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
-                            Padding="6" ToolTip="设置" Click="SettingsButton_Click">
-                        <Button.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Button.RenderTransform>
-                    </Button>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="RefreshButton" Style="{StaticResource FlatButton}"
+                                FontSize="13" Padding="14,8" Margin="0,0,6,0" VerticalAlignment="Center"
+                                ToolTip="刷新设备电量" Click="RefreshButton_Click">
+                            <Button.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Button.RenderTransform>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="RefreshIcon" Text="↻" FontSize="14" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                    <TextBlock.RenderTransform>
+                                        <RotateTransform x:Name="RefreshRotate" Angle="0"/>
+                                    </TextBlock.RenderTransform>
+                                </TextBlock>
+                                <TextBlock Text="刷新" Margin="4,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="SettingsButton" Content="⚙" Style="{StaticResource FlatButton}"
+                                FontSize="18" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
+                                Padding="6" VerticalAlignment="Center" ToolTip="设置" Click="SettingsButton_Click">
+                            <Button.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Button.RenderTransform>
+                        </Button>
+                    </StackPanel>
                 </Grid>
             </Grid>
+            </Grid>
 
-            <!-- 设置面板覆盖层（跨标题栏与内容） -->
-            <Grid x:Name="SettingsOverlay" Grid.RowSpan="2" Visibility="Collapsed">
+            <!-- 设置面板覆盖层（iOS 分组列表风格） -->
+            <Grid x:Name="SettingsOverlay" Visibility="Collapsed">
                 <Border Background="{DynamicResource OverlayBackgroundBrush}" MouseLeftButtonDown="SettingsOverlay_Click"/>
-                <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12"
+                <Border Background="{DynamicResource SettingsPanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="16"
                         HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                        Margin="0,0,12,52" Padding="20,16" MinWidth="260"
+                        Margin="0,0,12,60" Padding="16" MinWidth="280"
                         RenderTransformOrigin="1,1">
                     <Border.RenderTransform>
                         <ScaleTransform x:Name="SettingsScale" ScaleX="1" ScaleY="1"/>
                     </Border.RenderTransform>
                     <Border.Effect>
-                        <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.12" Color="#000000"/>
+                        <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.18" Color="#000000"/>
                     </Border.Effect>
                     <StackPanel>
-                        <TextBlock Text="设置" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
-                                   Margin="0,0,0,16"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="开机自启动" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                            <CheckBox x:Name="AutoStartToggle" Grid.Column="1"
-                                      Style="{StaticResource ToggleSwitch}" Click="AutoStartToggle_Click"/>
+                        <!-- 标题 + 完成按钮 -->
+                        <Grid Margin="4,0,0,10">
+                            <TextBlock Text="设置" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                            <Button x:Name="SettingsDoneButton" Content="完成" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    Style="{StaticResource FlatButton}" Background="Transparent" Foreground="{DynamicResource TabSelectedBrush}"
+                                    FontSize="14" FontWeight="SemiBold" Padding="10,5" Click="SettingsDone_Click">
+                                <Button.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Button.RenderTransform>
+                            </Button>
                         </Grid>
-                        <Grid Margin="0,16,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="主题" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                            <ComboBox x:Name="ThemeCombo" Grid.Column="1" Width="110" SelectionChanged="ThemeCombo_SelectionChanged">
-                                <ComboBoxItem Content="浅色"/>
-                                <ComboBoxItem Content="深色"/>
-                                <ComboBoxItem Content="跟随系统"/>
-                            </ComboBox>
-                        </Grid>
+
+                        <!-- 通用 -->
+                        <TextBlock Text="通用" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="16,0,0,6"/>
+                        <Border Background="{DynamicResource CardBackgroundBrush}" CornerRadius="10">
+                            <Grid Height="44" Margin="16,0,16,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="24" Height="24" CornerRadius="6" Background="#2E34C759" VerticalAlignment="Center">
+                                    <TextBlock Text="⚡" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                </Border>
+                                <TextBlock Grid.Column="1" Text="开机自启动" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"
+                                           VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                <CheckBox x:Name="AutoStartToggle" Grid.Column="2" VerticalAlignment="Center"
+                                          Style="{StaticResource ToggleSwitch}" Click="AutoStartToggle_Click"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- 外观 -->
+                        <TextBlock Text="外观" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="16,18,0,6"/>
+                        <Border Background="{DynamicResource CardBackgroundBrush}" CornerRadius="10">
+                            <StackPanel>
+                                <Grid Height="44" Margin="16,0,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="24" Height="24" CornerRadius="6" Background="#2E007AFF" VerticalAlignment="Center">
+                                        <TextBlock Text="🌗" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </Border>
+                                    <TextBlock Grid.Column="1" Text="主题" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"
+                                               VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                    <ComboBox x:Name="ThemeCombo" Grid.Column="2" Width="120" VerticalAlignment="Center"
+                                              Style="{StaticResource AppleComboBox}" SelectionChanged="ThemeCombo_SelectionChanged">
+                                        <ComboBoxItem Content="浅色"/>
+                                        <ComboBoxItem Content="深色"/>
+                                        <ComboBoxItem Content="跟随系统"/>
+                                    </ComboBox>
+                                </Grid>
+                                <Border x:Name="DarkBgSeparator" Height="1" Background="{DynamicResource BorderBrush}" Opacity="0.5" Margin="50,0,0,0" Visibility="Collapsed"/>
+                                <Grid x:Name="DarkBgRow" Height="44" Margin="16,0,0,0" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="24" Height="24" CornerRadius="6" Background="#2E5856D6" VerticalAlignment="Center">
+                                        <TextBlock Text="🌑" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </Border>
+                                    <TextBlock Grid.Column="1" Text="深色背景" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"
+                                               VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                    <ComboBox x:Name="DarkBgCombo" Grid.Column="2" Width="120" VerticalAlignment="Center"
+                                              Style="{StaticResource AppleComboBox}" SelectionChanged="DarkBgCombo_SelectionChanged">
+                                        <ComboBoxItem Content="纯黑"/>
+                                        <ComboBoxItem Content="深灰"/>
+                                    </ComboBox>
+                                </Grid>
+                                <Border Height="1" Background="{DynamicResource BorderBrush}" Opacity="0.5" Margin="50,0,0,0"/>
+                                <Grid Height="44" Margin="16,0,16,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="24" Height="24" CornerRadius="6" Background="#2E64D2FF" VerticalAlignment="Center">
+                                        <TextBlock Text="🧊" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </Border>
+                                    <TextBlock Grid.Column="1" Text="毛玻璃" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"
+                                               VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                    <CheckBox x:Name="FrostToggle" Grid.Column="2" VerticalAlignment="Center"
+                                              Style="{StaticResource ToggleSwitch}" Click="FrostToggle_Click"/>
+                                </Grid>
+                                <Border Height="1" Background="{DynamicResource BorderBrush}" Opacity="0.5" Margin="50,0,0,0"/>
+                                <Grid Height="44" Margin="16,0,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="24" Height="24" CornerRadius="6" Background="#2EFF9500" VerticalAlignment="Center">
+                                        <TextBlock Text="🎨" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </Border>
+                                    <TextBlock Grid.Column="1" Text="配色" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"
+                                               VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                    <ComboBox x:Name="PaletteCombo" Grid.Column="2" Width="120" VerticalAlignment="Center"
+                                              Style="{StaticResource AppleComboBox}" ItemTemplate="{StaticResource PaletteItemTemplate}"
+                                              SelectionChanged="PaletteCombo_SelectionChanged">
+                                        <ComboBoxItem Content="深蓝" ContentTemplate="{StaticResource PaletteItemTemplate}"/>
+                                        <ComboBoxItem Content="浅蓝" ContentTemplate="{StaticResource PaletteItemTemplate}"/>
+                                    </ComboBox>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </Border>
             </Grid>
         </Grid>
     </Border>
+        <!-- 切换主题时的旧画面快照，淡出形成平滑过渡 -->
+        <Image x:Name="ThemeFadeImage" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"/>
+    </Grid>
 </Window>

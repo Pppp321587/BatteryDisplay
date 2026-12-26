@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using BatteryDisplay.Services;
 using Media = System.Windows.Media;
 
 namespace BatteryDisplay.Models;
@@ -19,11 +20,6 @@ public enum DeviceCategory
 /// </summary>
 public class DeviceBattery : INotifyPropertyChanged
 {
-    private static readonly Media.Brush GreenBrush = CreateBrush(0x4C, 0xAF, 0x50);
-    private static readonly Media.Brush OrangeBrush = CreateBrush(0xFF, 0x98, 0x00);
-    private static readonly Media.Brush RedBrush = CreateBrush(0xF4, 0x43, 0x36);
-    private static readonly Media.Brush UnknownBrush = CreateBrush(0x9E, 0x9E, 0x9E);
-
     private string _name = "";
     private int? _batteryLevel;
     private bool? _isCharging;
@@ -136,17 +132,20 @@ public class DeviceBattery : INotifyPropertyChanged
     /// <summary>用于电量条的数值，未知时显示 0。</summary>
     public double BarValue => BatteryLevel ?? 0;
 
-    /// <summary>电量条颜色：>60 绿、20~60 橙、<20 红、未知灰。</summary>
+    /// <summary>电量颜色：>60 绿、20~60 橙、<20 红、未知灰（颜色来自配色服务）。</summary>
     public Media.Brush LevelBrush
     {
         get
         {
-            if (!BatteryLevel.HasValue) return UnknownBrush;
-            if (BatteryLevel.Value > 60) return GreenBrush;
-            if (BatteryLevel.Value >= 20) return OrangeBrush;
-            return RedBrush;
+            if (!BatteryLevel.HasValue) return PaletteService.UnknownBrush;
+            if (BatteryLevel.Value > 60) return PaletteService.HighBrush;
+            if (BatteryLevel.Value >= 20) return PaletteService.MidBrush;
+            return PaletteService.LowBrush;
         }
     }
+
+    /// <summary>配色方案切换后，通知界面重新取 LevelBrush。</summary>
+    public void RefreshLevelBrush() => OnPropertyChanged(nameof(LevelBrush));
 
     /// <summary>根据设备名称推断类型（近似，兜底用）。</summary>
     public static DeviceCategory InferCategory(string? name)
@@ -209,11 +208,4 @@ public class DeviceBattery : INotifyPropertyChanged
 
     private void OnPropertyChanged(string propertyName) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-
-    private static Media.Brush CreateBrush(byte r, byte g, byte b)
-    {
-        var brush = new Media.SolidColorBrush(Media.Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 }
