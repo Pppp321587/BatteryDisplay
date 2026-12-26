@@ -9,28 +9,29 @@
         Title="设备电量"
         Width="460" Height="640"
         MinWidth="360" MinHeight="400"
-        Background="#F5F5F5"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <!-- 分类标签按钮样式 -->
         <Style x:Key="TabButton" TargetType="RadioButton">
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Foreground" Value="#666666"/>
+            <Setter Property="Foreground" Value="{DynamicResource TabForegroundBrush}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd" Background="#FFFFFF" CornerRadius="16" Padding="14,6">
+                        <Border x:Name="Bd" Background="{DynamicResource TabBackgroundBrush}" CornerRadius="16" Padding="14,6">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#EDEDED"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TabHoverBrush}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#333333"/>
-                                <Setter Property="Foreground" Value="White"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TabSelectedBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TabSelectedForegroundBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -45,8 +46,8 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
                         <Grid Width="48" Height="28">
-                            <Border x:Name="Track" Background="#E0E0E0" CornerRadius="14"/>
-                            <Ellipse x:Name="Thumb" Fill="White" Width="22" Height="22"
+                            <Border x:Name="Track" Background="{DynamicResource ToggleTrackBrush}" CornerRadius="14"/>
+                            <Ellipse x:Name="Thumb" Fill="{DynamicResource ToggleThumbBrush}" Width="22" Height="22"
                                      HorizontalAlignment="Left" Margin="3,0,0,0">
                                 <Ellipse.RenderTransform>
                                     <TranslateTransform x:Name="ThumbTranslate" X="0"/>
@@ -84,8 +85,8 @@
         <!-- 扁平按钮样式：悬停变色 + 点击回弹 -->
         <Style x:Key="FlatButton" TargetType="Button">
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Background" Value="#F2F2F2"/>
-            <Setter Property="Foreground" Value="#333333"/>
+            <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -95,7 +96,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E8E8E8"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -124,166 +125,208 @@
                 </EventTrigger>
             </Style.Triggers>
         </Style>
+
+        <!-- 标题栏按钮（透明、小内边距） -->
+        <Style x:Key="TitleBarButton" TargetType="Button" BasedOn="{StaticResource FlatButton}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="Margin" Value="0"/>
+        </Style>
     </Window.Resources>
 
-    <Grid>
-        <Grid Margin="20,16,20,16">
+    <Border CornerRadius="12" Background="{DynamicResource WindowBackgroundBrush}"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+        <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="42"/>
                 <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- 顶部：标题 + 刷新按钮 -->
-            <Grid>
-                <TextBlock Text="设备电量" FontSize="20" FontWeight="SemiBold" Foreground="#2B2B2B"
-                           VerticalAlignment="Center"/>
-                <Button x:Name="RefreshButton" Content="刷新" Style="{StaticResource FlatButton}"
-                        HorizontalAlignment="Right" Padding="18,6" FontSize="14"
-                        Click="RefreshButton_Click">
-                    <Button.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Button.RenderTransform>
-                </Button>
-            </Grid>
-
-            <!-- 分类标签 -->
-            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,12,0,0">
-                <RadioButton x:Name="TabAll" Style="{StaticResource TabButton}" Content="全部" GroupName="CategoryTabs" IsChecked="True" Checked="Tab_Checked"/>
-                <RadioButton x:Name="TabMouse" Style="{StaticResource TabButton}" Content="鼠标" GroupName="CategoryTabs" Checked="Tab_Checked"/>
-                <RadioButton x:Name="TabKeyboard" Style="{StaticResource TabButton}" Content="键盘" GroupName="CategoryTabs" Checked="Tab_Checked"/>
-                <RadioButton x:Name="TabHeadset" Style="{StaticResource TabButton}" Content="耳机" GroupName="CategoryTabs" Checked="Tab_Checked"/>
-                <RadioButton x:Name="TabGamepad" Style="{StaticResource TabButton}" Content="手柄" GroupName="CategoryTabs" Checked="Tab_Checked"/>
-                <RadioButton x:Name="TabOther" Style="{StaticResource TabButton}" Content="其它" GroupName="CategoryTabs" Checked="Tab_Checked"/>
-            </StackPanel>
-
-            <!-- 设备列表 + 空状态提示 -->
-            <Grid Grid.Row="2" Margin="0,16,0,0">
-                <ListView x:Name="DeviceList"
-                          BorderThickness="0" Background="Transparent"
-                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                          SelectionMode="Single">
-                    <ListView.ItemContainerStyle>
-                        <Style TargetType="ListViewItem">
-                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                            <Setter Property="Focusable" Value="False"/>
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="ListViewItem">
-                                        <ContentPresenter/>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </ListView.ItemContainerStyle>
-                    <ListView.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Margin="0,0,0,10" Loaded="DeviceCard_Loaded">
-                                <Border Background="White" CornerRadius="10" Padding="14,0" Cursor="Hand" MouseLeftButtonDown="DeviceCard_Click">
-                                    <Border.Effect>
-                                        <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.08" Color="#000000"/>
-                                    </Border.Effect>
-                                    <Grid Height="52">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding Icon}" FontSize="16" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                            <TextBlock Text="{Binding Name}" FontSize="15" Foreground="#2B2B2B"
-                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <controls:AnimatedProgressBar Width="72" Height="6" Minimum="0" Maximum="100"
-                                                                           Value="{Binding BarValue, Mode=OneWay}" Foreground="{Binding LevelBrush, Mode=OneWay}"/>
-                                            <TextBlock Text="{Binding DisplayText}" FontSize="15" FontWeight="Bold"
-                                                       Foreground="{Binding LevelBrush, Mode=OneWay}" Margin="10,0,0,0" MinWidth="44"
-                                                       TextAlignment="Right"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-                                <Border x:Name="SubCard" Background="#EDEDED" CornerRadius="10" Height="0" Opacity="0" Margin="0,4,0,0">
-                                    <StackPanel Margin="14,10">
-                                        <TextBlock FontSize="12" Foreground="#555555" Margin="0,0,0,4"><Run Text="品牌："/><Run Text="{Binding Brand, Mode=OneWay}"/></TextBlock>
-                                        <TextBlock FontSize="12" Foreground="#555555" Margin="0,0,0,4"><Run Text="型号："/><Run Text="{Binding Model, Mode=OneWay}"/></TextBlock>
-                                        <TextBlock FontSize="12" Foreground="#555555" Margin="0,0,0,4"><Run Text="类型："/><Run Text="{Binding CategoryText, Mode=OneWay}"/><Run Text=" "/><Run Text="{Binding Icon, Mode=OneWay}"/></TextBlock>
-                                        <TextBlock FontSize="12" Foreground="#555555" Margin="0,0,0,4"><Run Text="连接方式："/><Run Text="{Binding ConnectionType, Mode=OneWay}"/></TextBlock>
-                                        <TextBlock FontSize="12" Foreground="#555555"><Run Text="蓝牙地址："/><Run Text="{Binding Address, Mode=OneWay}"/></TextBlock>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-                            <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding IsExpanded}" Value="True">
-                                    <DataTrigger.EnterActions>
-                                        <BeginStoryboard>
-                                            <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="SubCard" Storyboard.TargetProperty="Height" To="120" Duration="0:0:0.25">
-                                                    <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
-                                                </DoubleAnimation>
-                                                <DoubleAnimation Storyboard.TargetName="SubCard" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.25"/>
-                                            </Storyboard>
-                                        </BeginStoryboard>
-                                    </DataTrigger.EnterActions>
-                                    <DataTrigger.ExitActions>
-                                        <BeginStoryboard>
-                                            <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="SubCard" Storyboard.TargetProperty="Height" To="0" Duration="0:0:0.2">
-                                                    <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction>
-                                                </DoubleAnimation>
-                                                <DoubleAnimation Storyboard.TargetName="SubCard" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/>
-                                            </Storyboard>
-                                        </BeginStoryboard>
-                                    </DataTrigger.ExitActions>
-                                </DataTrigger>
-                            </DataTemplate.Triggers>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
-
-                <TextBlock x:Name="EmptyHint" Text="暂无已连接的设备"
-                           Foreground="#9E9E9E" FontSize="14"
-                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                           IsHitTestVisible="False"/>
-            </Grid>
-
-            <!-- 底部状态栏 + 设置按钮 -->
-            <Grid Grid.Row="3" Margin="0,10,0,0">
-                <TextBlock x:Name="StatusBar" FontSize="12" Foreground="#9E9E9E"
-                           Text="上次更新：--" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                <Button x:Name="SettingsButton" Content="⚙" Style="{StaticResource FlatButton}"
-                        HorizontalAlignment="Right" FontSize="18" Background="Transparent" Foreground="#999999"
-                        Padding="6" ToolTip="设置" Click="SettingsButton_Click">
-                    <Button.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Button.RenderTransform>
-                </Button>
-            </Grid>
-        </Grid>
-
-        <!-- 设置面板覆盖层 -->
-        <Grid x:Name="SettingsOverlay" Visibility="Collapsed">
-            <Border Background="#66000000" MouseLeftButtonDown="SettingsOverlay_Click"/>
-            <Border Background="White" BorderBrush="#E0E0E0" BorderThickness="1" CornerRadius="12"
-                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                    Margin="0,0,12,52" Padding="20,16" MinWidth="260"
-                    RenderTransformOrigin="1,1">
-                <Border.RenderTransform>
-                    <ScaleTransform x:Name="SettingsScale" ScaleX="1" ScaleY="1"/>
-                </Border.RenderTransform>
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="20" ShadowDepth="4" Opacity="0.15" Color="#000000"/>
-                </Border.Effect>
-                <StackPanel>
-                    <TextBlock Text="设置" FontSize="16" FontWeight="SemiBold" Foreground="#2B2B2B"
-                               Margin="0,0,0,16"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="开机自启动" FontSize="14" Foreground="#2B2B2B" VerticalAlignment="Center"/>
-                        <CheckBox x:Name="AutoStartToggle" Grid.Column="1"
-                                  Style="{StaticResource ToggleSwitch}" Click="AutoStartToggle_Click"/>
-                    </Grid>
+            <!-- 自定义标题栏 -->
+            <Grid Grid.Row="0" Background="Transparent">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid Grid.Column="0" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown" Background="Transparent">
+                    <TextBlock Text="设备电量" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button x:Name="RefreshButton" Content="刷新" Style="{StaticResource FlatButton}"
+                            FontSize="13" Padding="14,0" Margin="0,0,4,0" VerticalAlignment="Center"
+                            Click="RefreshButton_Click">
+                        <Button.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Button.RenderTransform>
+                    </Button>
+                    <Button x:Name="MinimizeButton" Content="—" Style="{StaticResource TitleBarButton}" Click="MinimizeButton_Click">
+                        <Button.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Button.RenderTransform>
+                    </Button>
+                    <Button x:Name="CloseButton" Content="✕" Style="{StaticResource TitleBarButton}" Click="CloseButton_Click">
+                        <Button.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Button.RenderTransform>
+                    </Button>
                 </StackPanel>
-            </Border>
+            </Grid>
+
+            <!-- 内容 -->
+            <Grid Grid.Row="1" Margin="20,0,20,16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- 分类标签 -->
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,4,0,0">
+                    <RadioButton x:Name="TabAll" Style="{StaticResource TabButton}" Content="全部" GroupName="CategoryTabs" IsChecked="True" Checked="Tab_Checked"/>
+                    <RadioButton x:Name="TabMouse" Style="{StaticResource TabButton}" Content="鼠标" GroupName="CategoryTabs" Checked="Tab_Checked"/>
+                    <RadioButton x:Name="TabKeyboard" Style="{StaticResource TabButton}" Content="键盘" GroupName="CategoryTabs" Checked="Tab_Checked"/>
+                    <RadioButton x:Name="TabHeadset" Style="{StaticResource TabButton}" Content="耳机" GroupName="CategoryTabs" Checked="Tab_Checked"/>
+                    <RadioButton x:Name="TabGamepad" Style="{StaticResource TabButton}" Content="手柄" GroupName="CategoryTabs" Checked="Tab_Checked"/>
+                    <RadioButton x:Name="TabOther" Style="{StaticResource TabButton}" Content="其它" GroupName="CategoryTabs" Checked="Tab_Checked"/>
+                </StackPanel>
+
+                <!-- 设备列表 + 空状态提示 -->
+                <Grid Grid.Row="1" Margin="0,16,0,0">
+                    <ListView x:Name="DeviceList"
+                              BorderThickness="0" Background="Transparent"
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                              SelectionMode="Single">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListViewItem">
+                                            <ContentPresenter/>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,0,0,10" Loaded="DeviceCard_Loaded">
+                                    <Border Background="{DynamicResource CardBackgroundBrush}" CornerRadius="10" Padding="14,0" Cursor="Hand" MouseLeftButtonDown="DeviceCard_Click">
+                                        <Border.Effect>
+                                            <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.12" Color="#000000"/>
+                                        </Border.Effect>
+                                        <Grid Height="52">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Icon}" FontSize="16" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <TextBlock Text="{Binding Name}" FontSize="15" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <controls:BatteryIcon Level="{Binding BarValue, Mode=OneWay}" Fill="{Binding LevelBrush, Mode=OneWay}"/>
+                                                <TextBlock Text="{Binding DisplayText}" FontSize="15" FontWeight="Bold"
+                                                           Foreground="{Binding LevelBrush, Mode=OneWay}" Margin="10,0,0,0" MinWidth="44"
+                                                           TextAlignment="Right"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                    <Border x:Name="SubCard" Background="{DynamicResource SubCardBackgroundBrush}" CornerRadius="10" Height="0" Opacity="0" Margin="0,4,0,0">
+                                        <StackPanel Margin="14,10">
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"><Run Text="品牌："/><Run Text="{Binding Brand, Mode=OneWay}"/></TextBlock>
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"><Run Text="型号："/><Run Text="{Binding Model, Mode=OneWay}"/></TextBlock>
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"><Run Text="类型："/><Run Text="{Binding CategoryText, Mode=OneWay}"/><Run Text=" "/><Run Text="{Binding Icon, Mode=OneWay}"/></TextBlock>
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"><Run Text="连接方式："/><Run Text="{Binding ConnectionType, Mode=OneWay}"/></TextBlock>
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"><Run Text="蓝牙地址："/><Run Text="{Binding Address, Mode=OneWay}"/></TextBlock>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                        <DataTrigger.EnterActions>
+                                            <BeginStoryboard>
+                                                <Storyboard>
+                                                    <DoubleAnimation Storyboard.TargetName="SubCard" Storyboard.TargetProperty="Height" To="120" Duration="0:0:0.25">
+                                                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                                    </DoubleAnimation>
+                                                    <DoubleAnimation Storyboard.TargetName="SubCard" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.25"/>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </DataTrigger.EnterActions>
+                                        <DataTrigger.ExitActions>
+                                            <BeginStoryboard>
+                                                <Storyboard>
+                                                    <DoubleAnimation Storyboard.TargetName="SubCard" Storyboard.TargetProperty="Height" To="0" Duration="0:0:0.2">
+                                                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction>
+                                                    </DoubleAnimation>
+                                                    <DoubleAnimation Storyboard.TargetName="SubCard" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </DataTrigger.ExitActions>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <TextBlock x:Name="EmptyHint" Text="暂无已连接的设备"
+                               Foreground="{DynamicResource TextMutedBrush}" FontSize="14"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               IsHitTestVisible="False"/>
+                </Grid>
+
+                <!-- 底部状态栏 + 设置按钮 -->
+                <Grid Grid.Row="2" Margin="0,10,0,0">
+                    <TextBlock x:Name="StatusBar" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
+                               Text="上次更新：--" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                    <Button x:Name="SettingsButton" Content="⚙" Style="{StaticResource FlatButton}"
+                            HorizontalAlignment="Right" FontSize="18" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
+                            Padding="6" ToolTip="设置" Click="SettingsButton_Click">
+                        <Button.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Button.RenderTransform>
+                    </Button>
+                </Grid>
+            </Grid>
+
+            <!-- 设置面板覆盖层（跨标题栏与内容） -->
+            <Grid x:Name="SettingsOverlay" Grid.RowSpan="2" Visibility="Collapsed">
+                <Border Background="{DynamicResource OverlayBackgroundBrush}" MouseLeftButtonDown="SettingsOverlay_Click"/>
+                <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        Margin="0,0,12,52" Padding="20,16" MinWidth="260"
+                        RenderTransformOrigin="1,1">
+                    <Border.RenderTransform>
+                        <ScaleTransform x:Name="SettingsScale" ScaleX="1" ScaleY="1"/>
+                    </Border.RenderTransform>
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.12" Color="#000000"/>
+                    </Border.Effect>
+                    <StackPanel>
+                        <TextBlock Text="设置" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
+                                   Margin="0,0,0,16"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="开机自启动" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                            <CheckBox x:Name="AutoStartToggle" Grid.Column="1"
+                                      Style="{StaticResource ToggleSwitch}" Click="AutoStartToggle_Click"/>
+                        </Grid>
+                        <Grid Margin="0,16,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="主题" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="ThemeCombo" Grid.Column="1" Width="110" SelectionChanged="ThemeCombo_SelectionChanged">
+                                <ComboBoxItem Content="浅色"/>
+                                <ComboBoxItem Content="深色"/>
+                                <ComboBoxItem Content="跟随系统"/>
+                            </ComboBox>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Grid>
         </Grid>
-    </Grid>
+    </Border>
 </Window>

@@ -204,12 +204,30 @@ public partial class MainWindow : Window
     private void UpdateTrayTooltip()
     {
         var app = (App)System.Windows.Application.Current;
+
+        int number;
+        int argb;
         if (Devices.Count == 0)
         {
+            number = 0;
+            argb = unchecked((int)0xFF9E9E9E); // 灰
             app.UpdateTrayTooltip("设备电量");
-            return;
         }
-        app.UpdateTrayTooltip(string.Join("\n", Devices.Select(d => d.Name + " " + d.DisplayText)));
+        else if (Devices.Count == 1)
+        {
+            int level = Devices[0].BatteryLevel ?? 0;
+            number = level;
+            argb = unchecked((int)(level > 60 ? 0xFF4CAF50 : (level >= 20 ? 0xFFFF9800 : 0xFFF44336))); // 绿/橙/红
+            app.UpdateTrayTooltip(string.Join("\n", Devices.Select(d => d.Name + " " + d.DisplayText)));
+        }
+        else
+        {
+            number = Devices.Count;
+            argb = unchecked((int)0xFF42A5F5); // 蓝（设备数量）
+            app.UpdateTrayTooltip(string.Join("\n", Devices.Select(d => d.Name + " " + d.DisplayText)));
+        }
+
+        app.UpdateTrayIcon(number, argb);
     }
 
     private void CheckLowBattery()
@@ -234,6 +252,24 @@ public partial class MainWindow : Window
     private void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
         _ = RefreshDevicesAsync();
+    }
+
+    private void TitleBar_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.LeftButton == System.Windows.Input.MouseButtonState.Pressed)
+        {
+            try { DragMove(); } catch { }
+        }
+    }
+
+    private void MinimizeButton_Click(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState.Minimized;
+    }
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e)
+    {
+        Close(); // 触发 OnClosing → 隐藏到托盘
     }
 
     private void DeviceCard_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -343,6 +379,7 @@ public partial class MainWindow : Window
     {
         // 打开面板前同步开关状态
         AutoStartToggle.IsChecked = AutoStartService.IsEnabled();
+        ThemeCombo.SelectedIndex = (int)ThemeService.Mode;
         SettingsOverlay.Visibility = Visibility.Visible;
 
         var showDur = TimeSpan.FromMilliseconds(220);
@@ -381,6 +418,14 @@ public partial class MainWindow : Window
             AutoStartService.Enable();
         else
             AutoStartService.Disable();
+    }
+
+    private void ThemeCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (ThemeCombo.SelectedIndex < 0) return;
+        ThemeService.Mode = (ThemeMode)ThemeCombo.SelectedIndex;
+        ThemeService.Save();
+        ThemeService.Apply();
     }
 
     private void UpdateEmptyHint()

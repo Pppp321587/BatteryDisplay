@@ -1,6 +1,7 @@
 ﻿using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
+using BatteryDisplay.Services;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 
@@ -29,6 +30,9 @@ public partial class App : System.Windows.Application
 
     [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
     private static extern IntPtr GetModuleHandle(string? lpModuleName);
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr hIcon);
 
     private const int WhMouseLl = 14;
     private const int WmLButtonDown = 0x0201;
@@ -65,6 +69,11 @@ public partial class App : System.Windows.Application
             catch { }
         });
 
+        // 主题：加载并应用（浅色/深色/跟随系统）
+        ThemeService.Load();
+        ThemeService.Apply();
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+
         _mainWindow = new MainWindow();
         InitTrayIcon();
 
@@ -94,7 +103,7 @@ public partial class App : System.Windows.Application
         var menu = new Forms.ContextMenuStrip
         {
             Renderer = new RoundedMenuRenderer(new WhiteMenuColorTable(), 14),
-            Padding = new Forms.Padding(4),
+            Padding = new Forms.Padding(8),
             ShowImageMargin = false,
             ShowCheckMargin = false,
             Font = new Drawing.Font("Microsoft YaHei UI", 9f),
@@ -102,14 +111,24 @@ public partial class App : System.Windows.Application
         };
         menu.Opened += (_, _) =>
         {
-            using var path = RoundedMenuRenderer.CreateRoundedPath(menu.ClientRectangle, 14);
+            // 横向拉长：固定宽度 200，高度取自动计算值
+            var pref = menu.GetPreferredSize(Drawing.Size.Empty);
+            var newSize = new Drawing.Size(200, pref.Height);
+            menu.AutoSize = false;
+            menu.Size = newSize;
+
+            using var path = RoundedMenuRenderer.CreateRoundedPath(new Drawing.Rectangle(0, 0, newSize.Width, newSize.Height), 14);
             menu.Region = new Drawing.Region(path);
         };
 
-        menu.Items.Add("显示主窗口", null, (_, _) => ShowMainWindow());
-        menu.Items.Add("刷新", null, (_, _) => _mainWindow?.RefreshDevices());
+        var itemPadding = new Forms.Padding(12, 7, 12, 7);
+        var m1 = menu.Items.Add("显示主窗口", null, (_, _) => ShowMainWindow());
+        m1.Padding = itemPadding;
+        var m2 = menu.Items.Add("刷新", null, (_, _) => _mainWindow?.RefreshDevices());
+        m2.Padding = itemPadding;
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("退出", null, (_, _) => ExitApplication());
+        var m3 = menu.Items.Add("退出", null, (_, _) => ExitApplication());
+        m3.Padding = itemPadding;
         _trayIcon.ContextMenuStrip = menu;
     }
 
@@ -225,6 +244,62 @@ public partial class App : System.Windows.Application
             _trayIcon.Text = text;
     }
 
+    /// <summary>更新托盘图标为数字徽章（单设备=电量，多设备=设备数）。</summary>
+    public void UpdateTrayIcon(int number, int argb)
+    {
+        if (_trayIcon == null) return;
+
+        var newIcon = GenerateNumberIcon(number, Drawing.Color.FromArgb(argb));
+        var oldIcon = _trayIcon.Icon;
+        _trayIcon.Icon = newIcon;
+        oldIcon?.Dispose();
+    }
+
+    private static Drawing.Icon GenerateNumberIcon(int number, Drawing.Color color)
+    {
+        const int size = 32;
+        using var bmp = new Drawing.Bitmap(size, size);
+        using (var g = Drawing.Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.TextRenderingHint = Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.Clear(Drawing.Color.Transparent);
+
+            // 圆角胶囊背景
+            var rect = new Drawing.RectangleF(2, 2, size - 4, size - 4);
+            using var pill = new Drawing.Drawing2D.GraphicsPath();
+            float r = 10f;
+            float d = r * 2;
+            pill.AddArc(rect.X, rect.Y, d, d, 180, 90);
+            pill.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+            pill.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+            pill.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+            pill.CloseFigure();
+            using var bg = new Drawing.SolidBrush(color);
+            g.FillPath(bg, pill);
+
+            // 白色加粗数字
+            using var font = new Drawing.Font("Segoe UI", 15f, Drawing.FontStyle.Bold, Drawing.GraphicsUnit.Pixel);
+            using var format = new Drawing.StringFormat
+            {
+                Alignment = Drawing.StringAlignment.Center,
+                LineAlignment = Drawing.StringAlignment.Center
+            };
+            using var brush = new Drawing.SolidBrush(Drawing.Color.White);
+            g.DrawString(number.ToString(), font, brush, rect, format);
+        }
+
+        IntPtr hicon = bmp.GetHicon();
+        try
+        {
+            return (Drawing.Icon)Drawing.Icon.FromHandle(hicon).Clone();
+        }
+        finally
+        {
+            DestroyIcon(hicon);
+        }
+    }
+
     private void ExitApplication()
     {
         if (_mainWindow != null) _mainWindow.ForceClose = true;
@@ -239,10 +314,17 @@ public partial class App : System.Windows.Application
             UnhookWindowsHookEx(_mouseHook);
             _mouseHook = IntPtr.Zero;
         }
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _trayIcon?.Dispose();
         _showEvent?.Dispose();
         _mutex?.Dispose();
         base.OnExit(e);
+    }
+
+    private void OnUserPreferenceChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category == Microsoft.Win32.UserPreferenceCategory.General)
+            ThemeService.Apply();
     }
 
     /// <summary>托盘菜单配色：白底、浅灰悬停。</summary>
@@ -268,6 +350,7 @@ public partial class App : System.Windows.Application
     private sealed class RoundedMenuRenderer : Forms.ToolStripProfessionalRenderer
     {
         private readonly int _radius;
+        private int _textLeftX = 24;
 
         public RoundedMenuRenderer(Forms.ProfessionalColorTable table, int radius) : base(table)
         {
@@ -276,6 +359,20 @@ public partial class App : System.Windows.Application
 
         protected override void OnRenderToolStripBackground(Forms.ToolStripRenderEventArgs e)
         {
+            // 计算最长文字宽度，据此确定统一左缩进（让最长文字居中、其余左对齐）
+            var menu = e.ToolStrip;
+            if (menu != null)
+            {
+                int maxWidth = 0;
+                foreach (Forms.ToolStripItem item in menu.Items)
+                {
+                    if (string.IsNullOrEmpty(item.Text)) continue;
+                    var sz = Forms.TextRenderer.MeasureText(item.Text, item.Font);
+                    maxWidth = Math.Max(maxWidth, sz.Width);
+                }
+                _textLeftX = maxWidth > 0 ? Math.Max(24, (menu.Width - maxWidth) / 2) : 24;
+            }
+
             e.Graphics.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
             using var path = CreateRoundedPath(e.AffectedBounds, _radius);
             using var brush = new Drawing.SolidBrush(Drawing.Color.White);
@@ -303,6 +400,22 @@ public partial class App : System.Windows.Application
                 using var brush = new Drawing.SolidBrush(c);
                 e.Graphics.FillPath(brush, path);
             }
+        }
+
+        protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
+        {
+            // 统一左缩进 + 垂直居中：最长文字居中，其余文字左端与它平齐
+            if (e.Item == null || string.IsNullOrEmpty(e.Text)) return;
+
+            var font = e.TextFont ?? e.Item.Font;
+            var rect = new Drawing.Rectangle(_textLeftX, 0, e.Item.Width - _textLeftX, e.Item.Height);
+            Forms.TextRenderer.DrawText(
+                e.Graphics,
+                e.Text,
+                font,
+                rect,
+                e.TextColor,
+                Forms.TextFormatFlags.Left | Forms.TextFormatFlags.VerticalCenter | Forms.TextFormatFlags.NoPadding);
         }
 
         public static Drawing.Drawing2D.GraphicsPath CreateRoundedPath(Drawing.Rectangle bounds, int radius)
