@@ -100,3 +100,7 @@ devlog/                          # 每日开发日志
 - **其它品牌 2.4G 接收器**：除上述品牌外的私有协议暂不支持（或设备本身不通过接收器上报电量）
 - 罗技 / 华硕 ROG 协议按公开资料（Linux `hid-logitech-hidpp`、Solaar、G-Helper、HaloBattery、OpenRazer 等）实现，开发时无对应硬件可实测；如设备不识别，可用 `--probe-hid` 生成报告排查
 - 设备仅在已连接时显示；断开后刷新即从列表移除
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE) 开源，Copyright (c) 2026 Zeng WQ。
