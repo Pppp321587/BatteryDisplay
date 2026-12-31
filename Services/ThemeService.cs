@@ -136,12 +136,21 @@ public static class ThemeService
                 ? Media.Color.FromRgb(0x00, 0x00, 0x00)
                 : Media.Color.FromRgb(0x1E, 0x1E, 0x1E))
             : Media.Color.FromRgb(0xF2, 0xF2, 0xF7);
-        Media.Color panelColor = FrostedGlass
-            ? Media.Color.FromArgb(0xE6, pageColor.R, pageColor.G, pageColor.B)
-            : pageColor;
-        var panelBrush = new Media.SolidColorBrush(panelColor);
+        // 设置面板本身保持不透明（避免半透明底色透出后面的模糊内容，导致面板发灰/文字发虚）；
+        // 「毛玻璃」只影响毛玻璃表面（托盘弹窗）与打开设置时对主内容的模糊。
+        var panelBrush = new Media.SolidColorBrush(pageColor);
         panelBrush.Freeze();
         overrides["SettingsPanelBrush"] = panelBrush;
+
+        // 托盘右键菜单整行悬停高亮（浅色 #F1F1F1 贴近 Telegram；深色用略亮于卡片的中性色）
+        Media.Color menuHoverColor = dark
+            ? (DarkBackground == DarkBackgroundMode.AppleBlack
+                ? Media.Color.FromRgb(0x2C, 0x2C, 0x2E)
+                : Media.Color.FromRgb(0x38, 0x38, 0x38))
+            : Media.Color.FromRgb(0xF1, 0xF1, 0xF1);
+        var menuHover = new Media.SolidColorBrush(menuHoverColor);
+        menuHover.Freeze();
+        overrides["MenuHoverBrush"] = menuHover;
 
         app.Resources.MergedDictionaries.Clear();
         app.Resources.MergedDictionaries.Add(themeDict);

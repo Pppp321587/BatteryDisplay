@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly BluetoothBatteryService _bluetooth = new();
     private readonly DispatcherTimer _timer;
     private readonly HashSet<string> _lowNotified = new();
+    private bool _startupLowCheckPending = true;
     private ICollectionView? _view;
     private DeviceCategory? _filterCategory; // null = 全部
     private bool _isRefreshing;
@@ -103,7 +104,10 @@ public partial class MainWindow : Window
 
         try
         {
-            // 构建新的完整设备列表（BLE + 雷蛇）
+            // USB HID 设备（标准 HID 电池 + 罗技 HID++）在后台并行读取，避免拖慢刷新
+            var hidTask = Task.Run(() => HidDeviceBatteryService.ReadAll());
+
+            // 构建新的完整设备列表（BLE + 雷蛇 + USB HID）
             var newList = new List<DeviceBattery>(await _bluetooth.GetDevicesAsync());
 
             var razer = RazerSynapseBatteryService.ReadLatest();
@@ -122,6 +126,29 @@ public partial class MainWindow : Window
                     ConnectionType = "USB 接收器",
                     Address = "—"
                 });
+            }
+
+            // 等待 USB HID 读取结果（最多等 8 秒，超时则本次跳过）
+            if (await Task.WhenAny(hidTask, Task.Delay(TimeSpan.FromSeconds(8))) == hidTask)
+            {
+                try
+                {
+                    foreach (var d in hidTask.Result)
+                    {
+                        var existing = newList.FirstOrDefault(x => x.Name == d.Name);
+                        if (existing == null)
+                        {
+                            newList.Add(d);
+                        }
+                        else if (d.BatteryLevel.HasValue)
+                        {
+                            // 同一设备有更实时的读数（如雷蛇 HID 直读）时覆盖日志/旧值，保留原分类/品牌信息
+                            existing.BatteryLevel = d.BatteryLevel;
+                            if (d.IsCharging.HasValue) existing.IsCharging = d.IsCharging;
+                        }
+                    }
+                }
+                catch { }
             }
 
             // 已存在→原地更新（不动画）；新增→加入（滑入）；消失→移除
@@ -211,31 +238,30 @@ public partial class MainWindow : Window
     {
         var app = (App)System.Windows.Application.Current;
 
-        int number;
-        int argb;
         if (Devices.Count == 0)
         {
-            number = 0;
-            argb = ToArgb(PaletteService.UnknownColor); // 灰
+            // 无设备：灰色描边「0」
             app.UpdateTrayTooltip("设备电量");
+            app.UpdateTrayIcon(0, ToArgb(PaletteService.UnknownColor), TrayIconKind.NoDevice);
         }
         else if (Devices.Count == 1)
         {
-            int level = Devices[0].BatteryLevel ?? 0;
-            number = level;
-            argb = ToArgb(level > 60 ? PaletteService.HighColor
-                 : level >= 20 ? PaletteService.MidColor
-                 : PaletteService.LowColor); // 绿/橙/红
+            // 单设备：实心胶囊，显示电量百分比，颜色随电量绿/橙/红/灰
+            int? battery = Devices[0].BatteryLevel;
+            int argb = battery.HasValue
+                ? ToArgb(battery.Value > 60 ? PaletteService.HighColor
+                    : battery.Value >= 20 ? PaletteService.MidColor
+                    : PaletteService.LowColor)
+                : ToArgb(PaletteService.UnknownColor);
             app.UpdateTrayTooltip(string.Join("\n", Devices.Select(d => d.Name + " " + d.DisplayText)));
+            app.UpdateTrayIcon(battery ?? 0, argb, TrayIconKind.Battery);
         }
         else
         {
-            number = Devices.Count;
-            argb = ToArgb(PaletteService.AccentColor); // 强调色（设备数量）
+            // 多设备：白底蓝框，显示设备数量
             app.UpdateTrayTooltip(string.Join("\n", Devices.Select(d => d.Name + " " + d.DisplayText)));
+            app.UpdateTrayIcon(Devices.Count, ToArgb(PaletteService.AccentColor), TrayIconKind.DeviceCount);
         }
-
-        app.UpdateTrayIcon(number, argb);
     }
 
     private static int ToArgb(System.Windows.Media.Color c) =>
@@ -245,18 +271,42 @@ public partial class MainWindow : Window
     {
         const int threshold = 20;
         var app = (App)System.Windows.Application.Current;
+
+        // 每次启动后的首次刷新：清空运行期记忆，低于 20% 的设备全部提醒一次
+        bool isStartupCheck = _startupLowCheckPending;
+        if (isStartupCheck)
+        {
+            _startupLowCheckPending = false;
+            _lowNotified.Clear();
+        }
+
+        var lowDevices = new List<DeviceBattery>();
         foreach (var d in Devices)
         {
             if (d.BatteryLevel.HasValue && d.BatteryLevel.Value < threshold)
             {
-                // 只在首次低于阈值时提醒一次，避免每 60 秒重复弹
+                // 同一轮运行中只在首次低于阈值时提醒一次，避免每 60 秒重复弹
                 if (_lowNotified.Add(d.Name))
-                    app.ShowNotification("电量偏低", $"{d.Name} 电量 {d.BatteryLevel.Value}%");
+                    lowDevices.Add(d);
             }
             else
             {
                 _lowNotified.Remove(d.Name);
             }
+        }
+
+        if (lowDevices.Count == 0) return;
+
+        if (isStartupCheck)
+        {
+            // 启动时有几台低电量设备就合并成一条提示，避免后一条盖掉前一条
+            string message = string.Join("\n", lowDevices.Select(d => $"{d.Name} 电量 {d.BatteryLevel!.Value}%"));
+            app.ShowNotification("电量偏低提醒", message);
+        }
+        else
+        {
+            foreach (var d in lowDevices)
+                app.ShowNotification("电量偏低", $"{d.Name} 电量 {d.BatteryLevel!.Value}%");
         }
     }
 
@@ -351,8 +401,13 @@ public partial class MainWindow : Window
         var dur = TimeSpan.FromMilliseconds(250);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
-        transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(fromX, 0, dur) { BeginTime = delay, EasingFunction = ease });
-        element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, dur) { BeginTime = delay });
+        // 先把基础值设为起始状态（透明 + 偏移），再延迟播放；
+        // 否则 BeginTime 延迟期间属性会先按基础值（不透明、原位）显示，第二张及之后的卡片会“闪一下”
+        transform.X = fromX;
+        element.Opacity = 0;
+
+        transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, dur) { BeginTime = delay, EasingFunction = ease });
+        element.BeginAnimation(OpacityProperty, new DoubleAnimation(1, dur) { BeginTime = delay });
     }
 
     private async void AnimateOut(bool moveRight, Action onCompleted)
@@ -378,8 +433,14 @@ public partial class MainWindow : Window
             var dur = TimeSpan.FromMilliseconds(duration);
             var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
 
-            transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, exitX, dur) { BeginTime = delay, EasingFunction = ease });
-            element.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, dur) { BeginTime = delay });
+            // 清除旧动画并把基础值固定为“当前可见状态”，延迟期间保持原位，避免先跳变
+            transform.BeginAnimation(TranslateTransform.XProperty, null);
+            element.BeginAnimation(OpacityProperty, null);
+            transform.X = 0;
+            element.Opacity = 1;
+
+            transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(exitX, dur) { BeginTime = delay, EasingFunction = ease });
+            element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, dur) { BeginTime = delay });
 
             count++;
         }
@@ -405,8 +466,15 @@ public partial class MainWindow : Window
             if (element.RenderTransform is not TranslateTransform transform) continue;
 
             var delay = TimeSpan.FromMilliseconds(index * 40);
-            transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-40, 0, dur) { BeginTime = delay, EasingFunction = ease });
-            element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, dur) { BeginTime = delay });
+
+            // 清除旧动画并把基础值设为起始状态，延迟期间保持透明 + 偏移，避免第二张起“闪一下”
+            transform.BeginAnimation(TranslateTransform.XProperty, null);
+            element.BeginAnimation(OpacityProperty, null);
+            transform.X = -40;
+            element.Opacity = 0;
+
+            transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, dur) { BeginTime = delay, EasingFunction = ease });
+            element.BeginAnimation(OpacityProperty, new DoubleAnimation(1, dur) { BeginTime = delay });
             index++;
         }
     }

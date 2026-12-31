@@ -154,6 +154,13 @@ public class DeviceBattery : INotifyPropertyChanged
         var n = name.ToLowerInvariant();
         if (n.Contains("mouse") || n.Contains("鼠标")) return DeviceCategory.Mouse;
         if (n.Contains("keyboard") || n.Contains("键盘") || n.Contains("keypad")) return DeviceCategory.Keyboard;
+        // 常见游戏鼠标/键盘系列名（雷蛇、ROG 等产品名通常不含 mouse/keyboard）
+        if (n.Contains("viper") || n.Contains("deathadder") || n.Contains("basilisk") || n.Contains("naga")
+            || n.Contains("cobra") || n.Contains("mamba") || n.Contains("orochi") || n.Contains("lancehead")
+            || n.Contains("gladius") || n.Contains("keris") || n.Contains("harpe") || n.Contains("chakram")
+            || n.Contains("pugio") || n.Contains("spatha")) return DeviceCategory.Mouse;
+        if (n.Contains("blackwidow") || n.Contains("huntsman") || n.Contains("ornata") || n.Contains("cynosa")
+            || n.Contains("azoth") || n.Contains("falchion")) return DeviceCategory.Keyboard;
         if (n.Contains("headset") || n.Contains("headphone") || n.Contains("earbud") || n.Contains("buds")
             || n.Contains("audio") || n.Contains("耳机") || n.Contains("耳塞")) return DeviceCategory.Headset;
         if (n.Contains("controller") || n.Contains("gamepad") || n.Contains("xbox")

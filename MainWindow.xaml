@@ -11,6 +11,8 @@
         MinWidth="360" MinHeight="400"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="CanResize"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Grayscale"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <!-- 分类标签按钮样式 -->

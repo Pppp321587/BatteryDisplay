@@ -4,30 +4,41 @@
         Title="设备电量"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
         Topmost="True" ShowActivated="True"
-        SizeToContent="WidthAndHeight" Background="Transparent" AllowsTransparency="True">
-    <Border Background="{DynamicResource FrostedSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12"
-            Padding="16,14" MinWidth="200" MaxWidth="320">
-        <StackPanel>
-            <TextBlock Text="设备电量" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,10"/>
-            <ItemsControl x:Name="DeviceItems">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Grid Margin="0,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{Binding Icon}" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                <TextBlock Text="{Binding Name}" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"
-                                           TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
-                            </StackPanel>
-                            <TextBlock Grid.Column="1" Text="{Binding DisplayText}" FontSize="13" FontWeight="Bold"
-                                       Foreground="{Binding LevelBrush, Mode=OneWay}"/>
-                        </Grid>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </StackPanel>
-    </Border>
+        SizeToContent="WidthAndHeight" Background="Transparent" AllowsTransparency="True"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Grayscale">
+    <!-- 底部留出 12px（= RiseOffset）供上滑动效位移，避免内容被窗口边界裁掉 -->
+    <Grid Margin="0,0,0,12">
+        <Border x:Name="PopupRoot" Background="{DynamicResource FrostedSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12"
+                Padding="16,14" MinWidth="200" MaxWidth="320" RenderTransformOrigin="0.5,1">
+            <Border.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="PopupScale" ScaleX="1" ScaleY="1"/>
+                    <TranslateTransform x:Name="PopupTranslate" Y="0"/>
+                </TransformGroup>
+            </Border.RenderTransform>
+            <StackPanel>
+                <TextBlock Text="设备电量" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,10"/>
+                <ItemsControl x:Name="DeviceItems">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Icon}" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock Text="{Binding Name}" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{Binding DisplayText}" FontSize="13" FontWeight="Bold"
+                                           Foreground="{Binding LevelBrush, Mode=OneWay}"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+    </Grid>
 </Window>
