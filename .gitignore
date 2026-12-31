@@ -6,3 +6,7 @@ bin/
 obj/
 *.user
 .vs/
+
+# 本地工具 / 记忆文件（不提交）
+.memsearch/
+AGENTS.md
