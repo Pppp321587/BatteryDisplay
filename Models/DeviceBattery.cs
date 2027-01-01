@@ -87,6 +87,12 @@ public class DeviceBattery : INotifyPropertyChanged
     /// <summary>蓝牙地址（MAC）；非蓝牙设备可为 —。</summary>
     public string Address { get; set; } = "";
 
+    /// <summary>内部去重标识（MAC 或 HID 设备路径前缀等），不在界面显示。</summary>
+    public string Identity { get; set; } = "";
+
+    /// <summary>电量是否来自缓存（本次未从系统读到新值）。</summary>
+    public bool IsStale { get; set; }
+
     /// <summary>电量百分比 0~100，null 表示未知。</summary>
     public int? BatteryLevel
     {
@@ -162,6 +168,8 @@ public class DeviceBattery : INotifyPropertyChanged
         if (n.Contains("blackwidow") || n.Contains("huntsman") || n.Contains("ornata") || n.Contains("cynosa")
             || n.Contains("azoth") || n.Contains("falchion")) return DeviceCategory.Keyboard;
         if (n.Contains("headset") || n.Contains("headphone") || n.Contains("earbud") || n.Contains("buds")
+            || n.Contains("pods") || n.Contains("enco") || n.Contains("beats") || n.Contains("jabra")
+            || n.Contains("wf-") || n.Contains("wh-") || n.Contains("freebuds")
             || n.Contains("audio") || n.Contains("耳机") || n.Contains("耳塞")) return DeviceCategory.Headset;
         if (n.Contains("controller") || n.Contains("gamepad") || n.Contains("xbox")
             || n.Contains("手柄") || n.Contains("playstation") || n.Contains("dual")) return DeviceCategory.Gamepad;

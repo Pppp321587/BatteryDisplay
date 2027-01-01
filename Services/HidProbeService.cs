@@ -61,9 +61,11 @@ public static class HidProbeService
 
             if (i.BatteryReadOk || i.BatteryDetail.Length > 0)
             {
-                sb.AppendLine($"    标准 HID 电池读取: {(i.BatteryReadOk ? $"成功 {i.BatteryPercent}%" : "未读到")}");
+                sb.AppendLine($"    标准 HID 电池读取: {(i.BatteryReadOk ? $"成功 {i.BatteryPercent}%" : "未读到")}{(i.BatteryCharging.HasValue ? $" 充电={(i.BatteryCharging.Value ? "是" : "否")}" : "")}");
                 sb.AppendLine($"      详情: {i.BatteryDetail}");
             }
+            if (!string.IsNullOrEmpty(i.InputSnapshotDetail))
+                sb.AppendLine($"    Input 快照: {i.InputSnapshotDetail}");
 
             if (i.VendorId == LogitechHidppService.LogitechVid && i.UsagePage == 0xFF00)
                 sb.Append(LogitechHidppService.BuildProbe(i));
@@ -75,6 +77,38 @@ public static class HidProbeService
                 sb.Append(AsusRogHidService.BuildProbe(i));
 
             sb.AppendLine();
+        }
+
+        sb.AppendLine("========== HID 品牌规则（内联规则表 + Rules.json） ==========");
+        sb.Append(HidDeviceBatteryService.GetRulesDiagnostics());
+        sb.AppendLine();
+
+        sb.AppendLine("========== 未知厂商页 HID 接口 Feature 候选分析（只读，仅诊断） ==========");
+        sb.Append(HidDeviceBatteryService.BuildProbeFeatureCandidates(list));
+        sb.AppendLine();
+
+        // 经典蓝牙 PnP 节点（BTHENUM / BTHHFENUM）及其电量属性，便于与 Windows 设置/Get-PnpDeviceProperty 交叉核对
+        sb.AppendLine("========== 经典蓝牙 PnP 节点（BTHENUM / BTHHFENUM） ==========");
+        sb.AppendLine("说明: 电量为 DEVPKEY_Bluetooth_Battery 原始值；采样时间为同 GUID pid=7 的 FILETIME（本地时间）。");
+        foreach (var enumerator in new[] { "BTHENUM", "BTHHFENUM" })
+        {
+            List<HidNative.PnpDeviceNode> nodes;
+            try
+            {
+                nodes = HidNative.EnumeratePnpBluetoothNodes(enumerator);
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine($"  [{enumerator}] 枚举失败: {ex.Message}");
+                continue;
+            }
+            sb.AppendLine($"  [{enumerator}] 共 {nodes.Count} 个当前存在的节点");
+            foreach (var node in nodes)
+            {
+                sb.AppendLine($"    实例ID: {node.InstanceId}");
+                sb.AppendLine($"      名称: {Fmt(node.FriendlyName)} | 电量属性: {(node.BatteryLevel.HasValue ? node.BatteryLevel.Value.ToString() : "(无)")} | 采样时间: {(node.BatteryTimeUtc.HasValue ? node.BatteryTimeUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "(无)")}");
+                sb.AppendLine($"      ContainerId: {(node.ContainerId.HasValue ? node.ContainerId.Value.ToString() : "(无)")}");
+            }
         }
         return sb.ToString();
     }

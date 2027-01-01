@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private bool _enterFromRight;
     private bool _syncingSettings;
     private bool _darkBgRowShown;
+    private bool _lowThresholdRowShown;
     private readonly Dictionary<DeviceBattery, FrameworkElement> _cardElements = new();
 
     public ObservableCollection<DeviceBattery> Devices { get; } = new();
@@ -135,7 +136,8 @@ public partial class MainWindow : Window
                 {
                     foreach (var d in hidTask.Result)
                     {
-                        var existing = newList.FirstOrDefault(x => x.Name == d.Name);
+                        string key = DeviceKey(d);
+                        var existing = newList.FirstOrDefault(x => DeviceKey(x) == key);
                         if (existing == null)
                         {
                             newList.Add(d);
@@ -144,6 +146,7 @@ public partial class MainWindow : Window
                         {
                             // 同一设备有更实时的读数（如雷蛇 HID 直读）时覆盖日志/旧值，保留原分类/品牌信息
                             existing.BatteryLevel = d.BatteryLevel;
+                            existing.IsStale = d.IsStale;
                             if (d.IsCharging.HasValue) existing.IsCharging = d.IsCharging;
                         }
                     }
@@ -173,23 +176,29 @@ public partial class MainWindow : Window
         return true;
     }
 
+    /// <summary>合并/去重键：Identity 非空时用 Identity（MAC / HID 标识），否则退回 Name。</summary>
+    private static string DeviceKey(DeviceBattery d) =>
+        string.IsNullOrEmpty(d.Identity) ? d.Name : d.Identity;
+
     private void ReconcileDevices(List<DeviceBattery> newList)
     {
-        var newNames = new HashSet<string>(newList.Select(d => d.Name));
+        var newKeys = new HashSet<string>(newList.Select(DeviceKey));
 
         // 移除已断开的设备
         for (int i = Devices.Count - 1; i >= 0; i--)
-            if (!newNames.Contains(Devices[i].Name))
+            if (!newKeys.Contains(DeviceKey(Devices[i])))
                 Devices.RemoveAt(i);
 
         // 已存在→原地更新；新增→加入
         foreach (var nd in newList)
         {
-            var existing = Devices.FirstOrDefault(d => d.Name == nd.Name);
+            string key = DeviceKey(nd);
+            var existing = Devices.FirstOrDefault(d => DeviceKey(d) == key);
             if (existing != null)
             {
                 existing.BatteryLevel = nd.BatteryLevel;
                 existing.IsCharging = nd.IsCharging;
+                existing.IsStale = nd.IsStale;
             }
             else
             {
@@ -269,10 +278,15 @@ public partial class MainWindow : Window
 
     private void CheckLowBattery()
     {
-        const int threshold = 20;
+        if (!ThemeService.LowBatteryNotifyEnabled)
+        {
+            _lowNotified.Clear();
+            return;
+        }
+        int threshold = ThemeService.LowBatteryThreshold;
         var app = (App)System.Windows.Application.Current;
 
-        // 每次启动后的首次刷新：清空运行期记忆，低于 20% 的设备全部提醒一次
+        // 每次启动后的首次刷新：清空运行期记忆，低于阈值的设备全部提醒一次
         bool isStartupCheck = _startupLowCheckPending;
         if (isStartupCheck)
         {
@@ -283,15 +297,16 @@ public partial class MainWindow : Window
         var lowDevices = new List<DeviceBattery>();
         foreach (var d in Devices)
         {
+            string key = DeviceKey(d);
             if (d.BatteryLevel.HasValue && d.BatteryLevel.Value < threshold)
             {
                 // 同一轮运行中只在首次低于阈值时提醒一次，避免每 60 秒重复弹
-                if (_lowNotified.Add(d.Name))
+                if (_lowNotified.Add(key))
                     lowDevices.Add(d);
             }
             else
             {
-                _lowNotified.Remove(d.Name);
+                _lowNotified.Remove(key);
             }
         }
 
@@ -501,7 +516,10 @@ public partial class MainWindow : Window
         DarkBgCombo.SelectedIndex = (int)ThemeService.DarkBackground;
         FrostToggle.IsChecked = ThemeService.FrostedGlass;
         PaletteCombo.SelectedIndex = (int)ThemeService.Palette;
+        LowBatteryToggle.IsChecked = ThemeService.LowBatteryNotifyEnabled;
+        LowBatteryThresholdCombo.SelectedIndex = ThresholdIndex(ThemeService.LowBatteryThreshold);
         UpdateDarkBgRowVisibility(false);
+        UpdateLowThresholdRowVisibility(false);
         _syncingSettings = false;
 
         SettingsOverlay.Visibility = Visibility.Visible;
@@ -553,6 +571,71 @@ public partial class MainWindow : Window
             AutoStartService.Enable();
         else
             AutoStartService.Disable();
+    }
+
+    private static int ThresholdIndex(int threshold)
+    {
+        int idx = Array.IndexOf(ThemeService.LowBatteryThresholdOptions, threshold);
+        return idx >= 0 ? idx : ThemeService.LowBatteryThresholdOptions.Length - 1;
+    }
+
+    private void LowBatteryToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_syncingSettings) return;
+        ThemeService.LowBatteryNotifyEnabled = LowBatteryToggle.IsChecked == true;
+        ThemeService.Save();
+        UpdateLowThresholdRowVisibility(true);
+        if (ThemeService.LowBatteryNotifyEnabled)
+            CheckLowBattery();
+        else
+            _lowNotified.Clear();
+    }
+
+    private void LowBatteryThresholdCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_syncingSettings || LowBatteryThresholdCombo.SelectedIndex < 0) return;
+        int idx = LowBatteryThresholdCombo.SelectedIndex;
+        if (idx >= ThemeService.LowBatteryThresholdOptions.Length) return;
+        ThemeService.LowBatteryThreshold = ThemeService.LowBatteryThresholdOptions[idx];
+        ThemeService.Save();
+        // 阈值变化后重新评估：清空记忆，按新阈值立即检查一次
+        _lowNotified.Clear();
+        CheckLowBattery();
+    }
+
+    /// <summary>「提醒阈值」行只在低电量通知开启时显示；切换开关时带展开/收起动画。</summary>
+    private void UpdateLowThresholdRowVisibility(bool animate)
+    {
+        bool show = LowBatteryToggle.IsChecked == true;
+        if (show == _lowThresholdRowShown) return;
+        _lowThresholdRowShown = show;
+
+        if (show)
+        {
+            LowThresholdRow.Visibility = Visibility.Visible;
+            LowThresholdSeparator.Visibility = Visibility.Visible;
+            if (animate)
+            {
+                AnimateHeight(LowThresholdRow, 0, 44);
+                AnimateHeight(LowThresholdSeparator, 0, 1);
+            }
+        }
+        else if (animate)
+        {
+            AnimateHeight(LowThresholdRow, 44, 0, () =>
+            {
+                if (!_lowThresholdRowShown) { LowThresholdRow.Visibility = Visibility.Collapsed; LowThresholdRow.Height = 44; }
+            });
+            AnimateHeight(LowThresholdSeparator, 1, 0, () =>
+            {
+                if (!_lowThresholdRowShown) { LowThresholdSeparator.Visibility = Visibility.Collapsed; LowThresholdSeparator.Height = 1; }
+            });
+        }
+        else
+        {
+            LowThresholdRow.Visibility = Visibility.Collapsed;
+            LowThresholdSeparator.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void ThemeCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)

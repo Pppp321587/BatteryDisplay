@@ -12,11 +12,12 @@ public enum ThemeMode { Light, Dark, System }
 public enum DarkBackgroundMode { AppleBlack, Gray }
 
 /// <summary>
-/// 主题切换与外观设置：
+/// 主题切换与外观/提醒设置：
 /// - 主题：浅色 / 深色 / 跟随系统
 /// - 深色背景：苹果纯黑 / 当前深灰
 /// - 毛玻璃：半透明近似毛玻璃 / 纯色
 /// - 配色：苹果系统色 / 现有 Material 色
+/// - 低电量通知开关与提醒阈值（5 / 10 / 15 / 20）
 /// 全部持久化到注册表。
 /// </summary>
 public static class ThemeService
@@ -26,11 +27,18 @@ public static class ThemeService
     private const string RegDarkBg = "DarkBackground";
     private const string RegFrosted = "FrostedGlass";
     private const string RegPalette = "PaletteMode";
+    private const string RegLowBatteryEnabled = "LowBatteryNotifyEnabled";
+    private const string RegLowBatteryThreshold = "LowBatteryThreshold";
+
+    /// <summary>低电量提醒阈值可选档位（%）。</summary>
+    public static readonly int[] LowBatteryThresholdOptions = { 5, 10, 15, 20 };
 
     public static ThemeMode Mode { get; set; } = ThemeMode.Light;
     public static DarkBackgroundMode DarkBackground { get; set; } = DarkBackgroundMode.AppleBlack;
     public static bool FrostedGlass { get; set; } = true;
     public static PaletteMode Palette { get; set; } = PaletteMode.Apple;
+    public static bool LowBatteryNotifyEnabled { get; set; } = true;
+    public static int LowBatteryThreshold { get; set; } = 20;
 
     public static void Load()
     {
@@ -62,6 +70,17 @@ public static class ThemeService
                 "Material" => PaletteMode.Material,
                 _ => PaletteMode.Apple,
             };
+
+            LowBatteryNotifyEnabled = (key?.GetValue(RegLowBatteryEnabled) as string) switch
+            {
+                "False" => false,
+                _ => true,
+            };
+
+            LowBatteryThreshold = 20;
+            if (int.TryParse(key?.GetValue(RegLowBatteryThreshold) as string, out int threshold)
+                && Array.IndexOf(LowBatteryThresholdOptions, threshold) >= 0)
+                LowBatteryThreshold = threshold;
         }
         catch
         {
@@ -69,6 +88,8 @@ public static class ThemeService
             DarkBackground = DarkBackgroundMode.AppleBlack;
             FrostedGlass = true;
             Palette = PaletteMode.Apple;
+            LowBatteryNotifyEnabled = true;
+            LowBatteryThreshold = 20;
         }
     }
 
@@ -81,6 +102,8 @@ public static class ThemeService
             key.SetValue(RegDarkBg, DarkBackground.ToString());
             key.SetValue(RegFrosted, FrostedGlass ? "True" : "False");
             key.SetValue(RegPalette, Palette.ToString());
+            key.SetValue(RegLowBatteryEnabled, LowBatteryNotifyEnabled ? "True" : "False");
+            key.SetValue(RegLowBatteryThreshold, LowBatteryThreshold.ToString());
         }
         catch { }
     }
