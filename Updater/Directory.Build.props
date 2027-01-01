@@ -1,0 +1,3 @@
+<Project>
+  <!-- 独立更新器：不继承根目录 Directory.Build.props 的产物重定向（输出留在 Updater/bin、obj 内，已被 .gitignore 忽略） -->
+</Project>

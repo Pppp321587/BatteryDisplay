@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -467,6 +468,353 @@ public static class UpdateService
         catch (Exception ex)
         {
             Log("通知 UI 失败：" + ex.Message);
+        }
+    }
+
+    // ── P2：下载校验 + 独立更新器原地替换 ──────────────────────────
+
+    private const string EmbeddedUpdaterResourceName = "BatteryDisplay.Updater.exe";
+
+    private static readonly HttpClient DownloadHttp = CreateDownloadHttpClient();
+
+    private static string LocalDataDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "BatteryDisplay");
+
+    /// <summary>下载目录：%LOCALAPPDATA%\BatteryDisplay\update</summary>
+    public static string UpdateDirectory => Path.Combine(LocalDataDirectory, "update");
+    public static string DownloadedExePath => Path.Combine(UpdateDirectory, "BatteryDisplay.new.exe");
+    public static string DownloadedShaPath => Path.Combine(UpdateDirectory, "BatteryDisplay.exe.sha256");
+    /// <summary>更新器释放目录：%LOCALAPPDATA%\BatteryDisplay\updater</summary>
+    public static string UpdaterDirectory => Path.Combine(LocalDataDirectory, "updater");
+    public static string UpdaterExePath => Path.Combine(UpdaterDirectory, "Updater.exe");
+
+    private static HttpClient CreateDownloadHttpClient()
+    {
+        // 下载几十 MB 的 exe，不能用 API 检查用的 10 秒超时；用户取消用 CancellationToken
+        var client = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("BatteryDisplay-Updater");
+        return client;
+    }
+
+    /// <summary>解析 .sha256 文件内容：取第一个 64 位十六进制 token（大小写不敏感）。</summary>
+    internal static bool TryParseSha256(string? text, out string expectedLower)
+    {
+        expectedLower = "";
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var trimmed = text.Trim().TrimStart('\uFEFF').Trim();
+        var token = trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        if (token.Length != 64) return false;
+        foreach (var c in token)
+        {
+            bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!hex) return false;
+        }
+        expectedLower = token.ToLowerInvariant();
+        return true;
+    }
+
+    private static string ComputeFileSha256(string path)
+    {
+        using var fs = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+    }
+
+    /// <summary>校验文件 SHA256（大小写不敏感）；actualLower 始终返回实际哈希。文件不存在返回 false。</summary>
+    internal static bool VerifyFileSha256(string filePath, string expectedHex, out string actualLower)
+    {
+        actualLower = "";
+        try
+        {
+            if (!File.Exists(filePath)) return false;
+            actualLower = ComputeFileSha256(filePath);
+            return string.Equals(actualLower, expectedHex?.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void SafeDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch { }
+    }
+
+    /// <summary>
+    /// 下载新版本 exe 与 .sha256，校验 SHA256；失败/取消/不一致都会删除下载文件并返回 false，绝不留下可执行文件。
+    /// 下载在后台异步进行，progress 报告 0~100 百分比。
+    /// </summary>
+    public static async Task<bool> DownloadAndVerifyAsync(UpdateInfo info, IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        var exePath = DownloadedExePath;
+        var shaPath = DownloadedShaPath;
+        try
+        {
+            if (!IsAllowedDownloadUrl(info.AssetUrl) || !IsAllowedDownloadUrl(info.Sha256Url))
+            {
+                Log("下载失败：资产 URL 不在允许的 GitHub 域名内");
+                return false;
+            }
+
+            Directory.CreateDirectory(UpdateDirectory);
+            SafeDelete(exePath);
+            SafeDelete(shaPath);
+            Log($"开始下载更新 v{info.Version}：{info.AssetUrl}");
+
+            string shaText;
+            using (var shaResp = await DownloadHttp.GetAsync(info.Sha256Url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+            {
+                if (!shaResp.IsSuccessStatusCode)
+                {
+                    Log($"下载 sha256 失败：HTTP {(int)shaResp.StatusCode} {shaResp.ReasonPhrase}");
+                    return false;
+                }
+                var finalUri = shaResp.RequestMessage?.RequestUri?.ToString() ?? "";
+                if (!IsAllowedDownloadUrl(finalUri))
+                {
+                    Log("下载 sha256 失败：重定向域名不在允许列表：" + finalUri);
+                    return false;
+                }
+                shaText = await shaResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            }
+            if (!TryParseSha256(shaText, out var expectedSha))
+            {
+                Log("下载 sha256 失败：文件内容格式无效");
+                return false;
+            }
+            Log("期望 SHA256：" + expectedSha);
+
+            long total = 0;
+            long received = 0;
+            double lastReported = -1;
+            using (var resp = await DownloadHttp.GetAsync(info.AssetUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+            {
+                if (!resp.IsSuccessStatusCode)
+                {
+                    Log($"下载 exe 失败：HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}");
+                    return false;
+                }
+                var finalUri = resp.RequestMessage?.RequestUri?.ToString() ?? "";
+                if (!IsAllowedDownloadUrl(finalUri))
+                {
+                    Log("下载 exe 失败：重定向域名不在允许列表：" + finalUri);
+                    SafeDelete(exePath);
+                    SafeDelete(shaPath);
+                    return false;
+                }
+
+                total = resp.Content.Headers.ContentLength ?? 0;
+                using var input = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                using var output = new FileStream(exePath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+                var buffer = new byte[81920];
+                int read;
+                while ((read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
+                {
+                    await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    received += read;
+                    if (total > 0)
+                    {
+                        var pct = Math.Min(100.0, received * 100.0 / total);
+                        if (pct - lastReported >= 0.5 || pct >= 100.0)
+                        {
+                            lastReported = pct;
+                            progress?.Report(pct);
+                        }
+                    }
+                }
+            }
+            Log($"下载完成：{received} 字节" + (total > 0 ? $"（HTTP 声明 {total} 字节）" : ""));
+            if (total > 0 && received != total)
+            {
+                Log("下载失败：文件大小与服务器声明不一致");
+                SafeDelete(exePath);
+                SafeDelete(shaPath);
+                return false;
+            }
+            progress?.Report(100);
+
+            if (!VerifyFileSha256(exePath, expectedSha, out var actualSha))
+            {
+                Log($"SHA256 校验失败：期望 {expectedSha}，实际 {actualSha}，已删除下载文件");
+                SafeDelete(exePath);
+                SafeDelete(shaPath);
+                return false;
+            }
+            Log($"SHA256 校验通过：{actualSha}");
+            SafeDelete(shaPath);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            Log("下载已取消，已删除临时文件");
+            SafeDelete(exePath);
+            SafeDelete(shaPath);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            Log($"下载异常：{ex.GetType().Name}: {ex.Message}");
+            SafeDelete(exePath);
+            SafeDelete(shaPath);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 把内嵌的 Updater.exe 释放到 %LOCALAPPDATA%\BatteryDisplay\updater\Updater.exe；
+    /// 已存在且内容（SHA256）与内嵌版本一致则复用。失败返回 null 并写日志。
+    /// </summary>
+    public static string? EnsureUpdaterExtracted()
+    {
+        try
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            using var stream = asm.GetManifestResourceStream(EmbeddedUpdaterResourceName);
+            if (stream == null)
+            {
+                Log($"释放更新器失败：内嵌资源 {EmbeddedUpdaterResourceName} 不存在（需先发布 Updater 再发布主程序）");
+                return null;
+            }
+            using var ms = new MemoryStream();
+            stream.CopyTo(ms);
+            var bytes = ms.ToArray();
+            var embeddedHash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+            Directory.CreateDirectory(UpdaterDirectory);
+            if (File.Exists(UpdaterExePath))
+            {
+                try
+                {
+                    var existingHash = ComputeFileSha256(UpdaterExePath);
+                    if (existingHash.Equals(embeddedHash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        Log("更新器已存在且与内嵌版本一致，复用：" + UpdaterExePath);
+                        return UpdaterExePath;
+                    }
+                    Log("现有更新器与内嵌版本不一致，重新释放");
+                }
+                catch (Exception ex)
+                {
+                    Log("读取现有更新器失败，重新释放：" + ex.Message);
+                }
+            }
+
+            var tmp = UpdaterExePath + ".tmp";
+            File.WriteAllBytes(tmp, bytes);
+            File.Move(tmp, UpdaterExePath, overwrite: true);
+            Log($"已释放更新器：{UpdaterExePath}（{bytes.Length} 字节，SHA256 {embeddedHash}）");
+            return UpdaterExePath;
+        }
+        catch (Exception ex)
+        {
+            Log("释放更新器失败：" + ex.GetType().Name + ": " + ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 启动独立更新器（参数：--pid --target --source --restart [--autostart]）。
+    /// 启动成功后调用方应立刻退出主程序（Application.Current.Shutdown()），由更新器等待退出后原地替换并重启。
+    /// 失败返回 false 并给出 error（调用方提示用户且不退出主程序）。
+    /// </summary>
+    public static bool LaunchUpdater(string updaterExePath, string downloadedExePath, out string? error)
+    {
+        error = null;
+        try
+        {
+            var target = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(target) || !File.Exists(target))
+            {
+                error = "无法确定当前程序路径";
+                Log("启动更新器失败：" + error);
+                return false;
+            }
+            // 开发运行（dotnet run / 测试宿主）时 ProcessPath 不是 BatteryDisplay.exe，禁止替换，避免误覆盖其他程序
+            if (!Path.GetFileName(target).Equals("BatteryDisplay.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "当前不是独立发布的 BatteryDisplay.exe，开发运行模式下不执行自动替换";
+                Log("启动更新器失败：" + error + "（Path=" + target + "）");
+                return false;
+            }
+            if (!File.Exists(downloadedExePath))
+            {
+                error = "未找到已下载的新版本文件";
+                Log("启动更新器失败：" + error);
+                return false;
+            }
+            if (!File.Exists(updaterExePath))
+            {
+                error = "未找到更新器程序";
+                Log("启动更新器失败：" + error);
+                return false;
+            }
+
+            var autostart = Environment.GetCommandLineArgs().Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
+            var psi = new ProcessStartInfo
+            {
+                FileName = updaterExePath,
+                WorkingDirectory = Path.GetDirectoryName(updaterExePath) ?? "",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            psi.ArgumentList.Add("--pid");
+            psi.ArgumentList.Add(Environment.ProcessId.ToString());
+            psi.ArgumentList.Add("--target");
+            psi.ArgumentList.Add(target);
+            psi.ArgumentList.Add("--source");
+            psi.ArgumentList.Add(downloadedExePath);
+            psi.ArgumentList.Add("--restart");
+            if (autostart) psi.ArgumentList.Add("--autostart");
+
+            var process = Process.Start(psi);
+            if (process == null)
+            {
+                error = "无法启动更新器进程";
+                Log("启动更新器失败：" + error);
+                return false;
+            }
+            Log($"已启动更新器（PID {process.Id}）：等待主程序（PID {Environment.ProcessId}）退出后替换 {target} 并重启，autostart={autostart}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = "启动更新器异常：" + ex.Message;
+            Log("启动更新器失败：" + ex.GetType().Name + ": " + ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>P2/P3 串联：下载校验 → 释放并启动 Updater。Success 时调用方应立刻 Shutdown 主程序。</summary>
+    public sealed class UpdateInstallResult
+    {
+        public bool Success { get; init; }
+        public bool Canceled { get; init; }
+        public string Error { get; init; } = "";
+    }
+
+    public static async Task<UpdateInstallResult> DownloadAndStartUpdaterAsync(
+        UpdateInfo info,
+        IProgress<double>? progress = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (!await DownloadAndVerifyAsync(info, progress, ct).ConfigureAwait(false))
+            {
+                return new UpdateInstallResult { Canceled = ct.IsCancellationRequested, Error = ct.IsCancellationRequested ? "已取消" : "下载或校验失败，详情见 update.log" };
+            }
+            var updater = EnsureUpdaterExtracted();
+            if (updater == null)
+                return new UpdateInstallResult { Error = "释放更新器失败，详情见 update.log" };
+            if (!LaunchUpdater(updater, DownloadedExePath, out var error))
+                return new UpdateInstallResult { Error = error ?? "启动更新器失败" };
+            return new UpdateInstallResult { Success = true };
+        }
+        catch (Exception ex)
+        {
+            Log("准备更新异常：" + ex.GetType().Name + ": " + ex.Message);
+            return new UpdateInstallResult { Error = "准备更新异常：" + ex.Message };
         }
     }
 }

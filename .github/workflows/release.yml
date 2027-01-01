@@ -57,6 +57,14 @@ jobs:
             [System.IO.File]::WriteAllText((Join-Path (Get-Location) 'RELEASE_NOTES.md'), ($notes -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
           }
 
+      - name: Publish Updater
+        shell: pwsh
+        run: |
+          dotnet publish Updater/Updater.csproj -c Release -o Updater/bin/publish
+          if ($LASTEXITCODE -ne 0) { throw "Updater publish 失败（退出码 $LASTEXITCODE）" }
+          if (-not (Test-Path -LiteralPath 'Updater/bin/publish/Updater.exe')) { throw '未找到 Updater/bin/publish/Updater.exe' }
+          Write-Host ("Updater.exe: {0:N1} MB" -f ((Get-Item 'Updater/bin/publish/Updater.exe').Length / 1MB))
+
       - name: Publish single-file exe
         shell: pwsh
         run: |

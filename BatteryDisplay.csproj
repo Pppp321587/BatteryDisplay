@@ -13,11 +13,24 @@
     <FileVersion>1.0.0.0</FileVersion>
     <InformationalVersion>1.0.0</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- Updater/ 是独立项目，不参与主项目编译（其 .cs 不能被 SDK 默认通配包含） -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Updater/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
     <None Remove="Assets\icon.ico" />
     <Resource Include="Assets\icon.ico" />
   </ItemGroup>
+
+  <!-- 独立更新器内嵌为资源（先用 dotnet publish Updater/Updater.csproj 生成）；Debug 未生成时允许编译，正式发布时由下方 Target 校验 -->
+  <ItemGroup Condition="Exists('Updater\bin\publish\Updater.exe')">
+    <EmbeddedResource Include="Updater\bin\publish\Updater.exe" LogicalName="BatteryDisplay.Updater.exe" />
+  </ItemGroup>
+
+  <Target Name="RequireUpdaterForPublish"
+          BeforeTargets="PrepareForPublish"
+          Condition="'$(PublishSingleFile)' == 'true' and !Exists('$(MSBuildProjectDirectory)\Updater\bin\publish\Updater.exe')">
+    <Error Text="未找到 Updater\bin\publish\Updater.exe：请先执行 dotnet publish Updater/Updater.csproj -c Release -o Updater/bin/publish 再发布主程序。" />
+  </Target>
 
 </Project>

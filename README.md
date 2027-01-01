@@ -58,6 +58,9 @@
 ```bash
 dotnet build -c Debug
 
+# 发布顺序：先发布独立更新器 Updater，再发布主程序（主程序会把 Updater/bin/publish/Updater.exe 内嵌为资源）
+dotnet publish Updater/Updater.csproj -c Release -o Updater/bin/publish
+
 # 发布单文件自包含 exe（编译产物统一输出到项目目录下的 BatteryDisplay/，见 Directory.Build.props）
 dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o BatteryDisplay/release
 ```
