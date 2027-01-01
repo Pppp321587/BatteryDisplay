@@ -618,10 +618,12 @@ public partial class App : System.Windows.Application
 
             var message = UpdateService.LastCheckMessage;
             UpdateService.Log("[UI] 手动检查无更新可提示：" + message);
+            bool rateLimited = message.StartsWith("GitHub 接口暂时限流", StringComparison.Ordinal);
             bool failed = message.Contains("失败") || message.Contains("异常") || message.Contains("无法") || message.Contains("解析");
             ShowNotification(
                 "检查更新",
-                failed ? "检查更新失败，请稍后重试（详情见 update.log）"
+                rateLimited ? message
+                    : failed ? "检查更新失败，请稍后重试（详情见 update.log）"
                     : (string.IsNullOrEmpty(message) ? "当前已是最新版本" : message),
                 Forms.ToolTipIcon.Info);
         }

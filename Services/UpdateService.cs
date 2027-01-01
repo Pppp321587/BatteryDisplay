@@ -193,8 +193,21 @@ public static class UpdateService
             using var response = await Http.GetAsync(ApiLatestRelease, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                LastCheckMessage = $"检查更新失败：HTTP {(int)response.StatusCode} {response.ReasonPhrase}";
-                Log(LastCheckMessage);
+                var statusCode = (int)response.StatusCode;
+                var resetLocal = TryGetRateLimitReset(response);
+                if ((statusCode == 403 || statusCode == 429) && resetLocal.HasValue)
+                {
+                    var reset = resetLocal.Value;
+                    LastCheckMessage = reset > DateTime.Now
+                        ? $"GitHub 接口暂时限流，请稍后再试（预计 {reset:HH:mm} 后恢复）"
+                        : "GitHub 接口暂时限流，请稍后再试";
+                    Log($"检查更新失败：HTTP {statusCode} {response.ReasonPhrase}（匿名 API 限额已用完，预计 {reset:yyyy-MM-dd HH:mm:ss} 恢复）");
+                }
+                else
+                {
+                    LastCheckMessage = $"检查更新失败：HTTP {statusCode} {response.ReasonPhrase}";
+                    Log(LastCheckMessage);
+                }
                 return null;
             }
 
@@ -342,6 +355,24 @@ public static class UpdateService
             skipReason = $"评估 Release 失败：{ex.GetType().Name}: {ex.Message}";
             return null;
         }
+    }
+
+    /// <summary>从 GitHub API 响应头读取匿名 API 限流重置时间（剩余额度为 0 时返回本地时间）。</summary>
+    private static DateTime? TryGetRateLimitReset(HttpResponseMessage response)
+    {
+        try
+        {
+            if (response.Headers.TryGetValues("x-ratelimit-remaining", out var remainingValues)
+                && string.Equals(remainingValues.FirstOrDefault()?.Trim(), "0", StringComparison.Ordinal)
+                && response.Headers.TryGetValues("x-ratelimit-reset", out var resetValues)
+                && long.TryParse(resetValues.FirstOrDefault()?.Trim(), out var unixSeconds)
+                && unixSeconds > 0)
+            {
+                return DateTimeOffset.FromUnixTimeSeconds(unixSeconds).LocalDateTime;
+            }
+        }
+        catch { }
+        return null;
     }
 
     private static bool IsAllowedDownloadUrl(string url)
