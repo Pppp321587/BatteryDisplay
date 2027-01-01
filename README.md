@@ -59,7 +59,7 @@
 dotnet build -c Debug
 
 # 发布单文件自包含 exe（编译产物统一输出到项目目录下的 BatteryDisplay/，见 Directory.Build.props）
-dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o BatteryDisplay/release
+dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o BatteryDisplay/release
 ```
 
 ## 使用
