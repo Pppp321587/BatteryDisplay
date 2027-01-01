@@ -602,7 +602,7 @@ public partial class App : System.Windows.Application
         dialog.ShowDialog();
     }
 
-    private async Task CheckUpdatesManuallyAsync()
+    public async Task CheckUpdatesManuallyAsync()
     {
         if (_manualCheckInProgress) return;
         _manualCheckInProgress = true;

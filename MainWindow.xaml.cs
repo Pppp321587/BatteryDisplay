@@ -39,8 +39,9 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
-        // 状态栏左侧显示当前版本号（便于反馈问题时报版本），首次刷新后连同「上次更新」时间一起刷新
-        StatusBar.Text = "上次更新：-- · v" + UpdateService.GetCurrentVersionText();
+        // 状态栏左侧：第一行「上次更新」，第二行当前版本号（左对齐，便于反馈问题时报版本）
+        StatusBar.Text = "上次更新：--";
+        VersionText.Text = "v" + UpdateService.GetCurrentVersionText();
 
         // 分类标签对应的筛选值
         TabAll.Tag = null;
@@ -243,7 +244,8 @@ public partial class MainWindow : Window
 
     private void UpdateStatusBar()
     {
-        StatusBar.Text = "上次更新：" + DateTime.Now.ToString("HH:mm:ss") + " · v" + UpdateService.GetCurrentVersionText();
+        StatusBar.Text = "上次更新：" + DateTime.Now.ToString("HH:mm:ss");
+        VersionText.Text = "v" + UpdateService.GetCurrentVersionText();
     }
 
     private void UpdateTrayTooltip()
@@ -333,6 +335,22 @@ public partial class MainWindow : Window
         SpinRefreshIcon();
         if (await RefreshDevicesAsync())
             FlashStatusBar();
+    }
+
+    private async void CheckUpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        CheckUpdateButton.IsEnabled = false;
+        CheckUpdateButtonText.Text = "检查中…";
+        try
+        {
+            if (System.Windows.Application.Current is App app)
+                await app.CheckUpdatesManuallyAsync();
+        }
+        finally
+        {
+            CheckUpdateButtonText.Text = "检查更新";
+            CheckUpdateButton.IsEnabled = true;
+        }
     }
 
     /// <summary>点击刷新时「↻」图标转一圈。</summary>

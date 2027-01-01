@@ -388,10 +388,14 @@
                                IsHitTestVisible="False"/>
                 </Grid>
 
-                <!-- 底部状态栏 + 刷新/设置按钮 -->
+                <!-- 底部状态栏（第一行上次更新，第二行版本号）+ 刷新/检查更新/设置按钮 -->
                 <Grid Grid.Row="2" Margin="0,8,0,0">
-                    <TextBlock x:Name="StatusBar" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
-                               Text="上次更新：--" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <TextBlock x:Name="StatusBar" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
+                                   Text="上次更新：--" HorizontalAlignment="Left"/>
+                        <TextBlock x:Name="VersionText" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"
+                                   Text="" HorizontalAlignment="Left" Margin="0,2,0,0"/>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button x:Name="RefreshButton" Style="{StaticResource FlatButton}"
                                 FontSize="13" Padding="14,8" Margin="0,0,6,0" VerticalAlignment="Center"
@@ -404,6 +408,15 @@
                                     </TextBlock.RenderTransform>
                                 </TextBlock>
                                 <TextBlock Text="刷新" Margin="4,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="CheckUpdateButton" Style="{StaticResource FlatButton}"
+                                FontSize="13" Padding="11,8" Margin="0,0,6,0" VerticalAlignment="Center"
+                                ToolTip="检查更新" Click="CheckUpdateButton_Click">
+                            <Button.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Button.RenderTransform>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE895;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="CheckUpdateButtonText" Text="检查更新" Margin="5,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                         <Button x:Name="SettingsButton" Content="⚙" Style="{StaticResource FlatButton}"
