@@ -16,17 +16,19 @@ public partial class TrayMenuWindow : Window
     public const double ShadowMarginRight = 12;
     public const double ShadowMarginBottom = 14;
 
-    // 可见菜单框尺寸（与 XAML 的 Border 宽 160、高 8+3×32+8=112 一致），用于显示前就计算好窗口位置
+    // 可见菜单框尺寸（与 XAML 的 Border 宽 160、高 8+4×32+8=144 一致），用于显示前就计算好窗口位置
     public const double BoxWidth = 160;
-    public const double BoxHeight = 112;
+    public const double BoxHeight = 144;
 
     public event Action? ShowMainRequested;
     public event Action? RefreshRequested;
+    public event Action? CheckUpdateRequested;
     public event Action? ExitRequested;
 
-    public TrayMenuWindow()
+    public TrayMenuWindow(bool hasUpdate = false)
     {
         InitializeComponent();
+        if (hasUpdate) CheckUpdateText.Text = "发现新版本";
         // 显示并定位完成前保持透明，由 PlayShowAnimation 淡入，避免先闪一帧
         Opacity = 0;
     }
@@ -56,6 +58,8 @@ public partial class TrayMenuWindow : Window
     private void ShowMain_Click(object sender, RoutedEventArgs e) => ShowMainRequested?.Invoke();
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => RefreshRequested?.Invoke();
+
+    private void CheckUpdate_Click(object sender, RoutedEventArgs e) => CheckUpdateRequested?.Invoke();
 
     private void Exit_Click(object sender, RoutedEventArgs e) => ExitRequested?.Invoke();
 }

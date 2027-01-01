@@ -39,6 +39,9 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
+        // 状态栏左侧显示当前版本号（便于反馈问题时报版本），首次刷新后连同「上次更新」时间一起刷新
+        StatusBar.Text = "上次更新：-- · v" + UpdateService.GetCurrentVersionText();
+
         // 分类标签对应的筛选值
         TabAll.Tag = null;
         TabMouse.Tag = DeviceCategory.Mouse;
@@ -240,7 +243,7 @@ public partial class MainWindow : Window
 
     private void UpdateStatusBar()
     {
-        StatusBar.Text = "上次更新：" + DateTime.Now.ToString("HH:mm:ss");
+        StatusBar.Text = "上次更新：" + DateTime.Now.ToString("HH:mm:ss") + " · v" + UpdateService.GetCurrentVersionText();
     }
 
     private void UpdateTrayTooltip()
@@ -518,6 +521,7 @@ public partial class MainWindow : Window
         PaletteCombo.SelectedIndex = (int)ThemeService.Palette;
         LowBatteryToggle.IsChecked = ThemeService.LowBatteryNotifyEnabled;
         LowBatteryThresholdCombo.SelectedIndex = ThresholdIndex(ThemeService.LowBatteryThreshold);
+        AutoCheckToggle.IsChecked = UpdateSettings.AutoCheckUpdates;
         UpdateDarkBgRowVisibility(false);
         UpdateLowThresholdRowVisibility(false);
         _syncingSettings = false;
@@ -589,6 +593,14 @@ public partial class MainWindow : Window
             CheckLowBattery();
         else
             _lowNotified.Clear();
+    }
+
+    private void AutoCheckToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_syncingSettings) return;
+        UpdateSettings.AutoCheckUpdates = AutoCheckToggle.IsChecked == true;
+        UpdateSettings.Save();
+        UpdateService.Log("[设置] 自动检查更新已" + (UpdateSettings.AutoCheckUpdates ? "开启" : "关闭"));
     }
 
     private void LowBatteryThresholdCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)

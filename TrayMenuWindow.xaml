@@ -4,7 +4,7 @@
         Title="设备电量"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize"
-        Width="184" Height="136" ShowActivated="True"
+        Width="184" Height="168" ShowActivated="True"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Grayscale">
     <Window.Resources>
@@ -38,7 +38,7 @@
 
     <!-- 外边距为阴影留出空间（与 TrayMenuWindow 的 ShadowMargin* 常量一致） -->
     <Grid Margin="12,10,12,14">
-        <!-- 宽 160 / 高 8+3×32+8=112，对齐 Telegram 托盘菜单的紧凑尺寸 -->
+        <!-- 宽 160 / 高 8+4×32+8=144，对齐 Telegram 托盘菜单的紧凑尺寸 -->
         <Border x:Name="MenuRoot" Width="160"
                 Background="{DynamicResource CardBackgroundBrush}"
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
@@ -59,6 +59,13 @@
                         <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="13" Width="16"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         <TextBlock Text="刷新" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource MenuItemButton}" Click="CheckUpdate_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE895;" FontFamily="Segoe MDL2 Assets" FontSize="13" Width="16"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="CheckUpdateText" Text="检查更新" Margin="8,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
                 <Button Style="{StaticResource MenuItemButton}" Click="Exit_Click">

@@ -25,6 +25,9 @@ public partial class App : System.Windows.Application
     private DateTime _trayMenuClosedAt = DateTime.MinValue;
     private Mutex? _mutex;
     private EventWaitHandle? _showEvent;
+    private bool _startedWithAutostart;
+    private UpdateDialogWindow? _updateDialog;
+    private bool _manualCheckInProgress;
 
     // 全局鼠标钩子：点击弹窗外任意处时关闭弹窗
     private delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
@@ -119,6 +122,8 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        _startedWithAutostart = e.Args.Contains("--autostart");
+
         // 单实例：若已在运行，通知已有实例显示主窗口，本实例退出
         _mutex = new Mutex(true, "BatteryDisplay_SingleInstance", out bool createdNew);
         if (!createdNew)
@@ -153,7 +158,7 @@ public partial class App : System.Windows.Application
         _mainWindow = new MainWindow();
 
         // 开机自启动时只进托盘，不显示主窗口
-        if (!e.Args.Contains("--autostart"))
+        if (!_startedWithAutostart)
             _mainWindow.Show();
 
         // 自动更新：启动延迟 30 秒首次检查，之后每 6 小时（后台任务，不阻塞界面）
@@ -204,10 +209,16 @@ public partial class App : System.Windows.Application
                 ShowTrayMenu();
         };
         _trayIcon.DoubleClick += (_, _) => ShowMainWindow();
+        // 点击「发现新版本」气泡：打开主窗口并弹出更新确认窗口（若仍有待处理更新）
+        _trayIcon.BalloonTipClicked += (_, _) =>
+        {
+            if (UpdateService.PendingUpdate != null)
+                ShowMainWindow();
+        };
 
         // 托盘就绪前产生的通知（如启动后立刻完成首次刷新触发的低电量提醒）现在补发
-        foreach (var (title, message) in _pendingNotifications)
-            _trayIcon.ShowBalloonTip(5000, title, message, Forms.ToolTipIcon.Warning);
+        foreach (var (title, message, icon) in _pendingNotifications)
+            _trayIcon.ShowBalloonTip(5000, title, message, icon);
         _pendingNotifications.Clear();
     }
 
@@ -236,6 +247,17 @@ public partial class App : System.Windows.Application
         if (_mainWindow.WindowState == WindowState.Minimized)
             _mainWindow.WindowState = WindowState.Normal;
         _mainWindow.Activate();
+
+        // 静默自启时延迟的更新提示：用户打开主窗口时再弹出确认窗口
+        var pending = UpdateService.PendingUpdate;
+        if (pending != null)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (ReferenceEquals(UpdateService.PendingUpdate, pending))
+                    ShowUpdateDialog(pending);
+            }));
+        }
     }
 
     private void TogglePopup()
@@ -353,7 +375,7 @@ public partial class App : System.Windows.Application
         double boxLeft = Math.Clamp(anchorX + 6.0, wa.Left + 8.0, Math.Max(wa.Left + 8.0, wa.Right - boxW - 8.0));
         double boxTop = Math.Clamp(anchorY, wa.Top + 8.0, Math.Max(wa.Top + 8.0, wa.Bottom - boxH - 8.0));
 
-        var menu = new TrayMenuWindow
+        var menu = new TrayMenuWindow(UpdateService.PendingUpdate != null)
         {
             Left = boxLeft - TrayMenuWindow.ShadowMarginLeft,
             Top = boxTop - TrayMenuWindow.ShadowMarginTop
@@ -364,6 +386,11 @@ public partial class App : System.Windows.Application
         {
             CloseTrayMenu();
             _mainWindow?.RefreshDevices();
+        };
+        menu.CheckUpdateRequested += () =>
+        {
+            CloseTrayMenu();
+            _ = CheckUpdatesManuallyAsync();
         };
         menu.ExitRequested += () =>
         {
@@ -422,16 +449,16 @@ public partial class App : System.Windows.Application
         return screenX >= left && screenX <= right && screenY >= top && screenY <= bottom;
     }
 
-    private readonly List<(string Title, string Message)> _pendingNotifications = new();
+    private readonly List<(string Title, string Message, Forms.ToolTipIcon Icon)> _pendingNotifications = new();
 
-    public void ShowNotification(string title, string message)
+    public void ShowNotification(string title, string message, Forms.ToolTipIcon icon = Forms.ToolTipIcon.Warning)
     {
         if (_trayIcon == null)
         {
-            _pendingNotifications.Add((title, message));
+            _pendingNotifications.Add((title, message, icon));
             return;
         }
-        _trayIcon.ShowBalloonTip(5000, title, message, Forms.ToolTipIcon.Warning);
+        _trayIcon.ShowBalloonTip(5000, title, message, icon);
     }
 
     public void UpdateTrayTooltip(string text)
@@ -534,14 +561,86 @@ public partial class App : System.Windows.Application
 
     private void OnUpdateAvailable(UpdateInfo info)
     {
-        // P1：仅写日志验证事件链路（事件已通过 Dispatcher 回到 UI 线程）；P3 将在此弹出更新确认弹窗
         UpdateService.Log(
             $"[UI] 收到新版本通知：v{info.Version}（当前 v{UpdateService.GetCurrentVersionText()}，" +
             $"IsIgnored={info.IsIgnored}，UI线程={Dispatcher.CheckAccess()}）");
+
+        // 静默自启（--autostart 且主窗口未显示）时不直接弹窗，先以托盘气泡提醒；
+        // 用户打开主窗口或手动「检查更新」时再弹出更新确认窗口
+        bool silentAutostart = _startedWithAutostart && (_mainWindow == null || !_mainWindow.IsVisible);
+        if (silentAutostart)
+        {
+            UpdateService.Log("[UI] 静默自启模式：改用托盘气泡提醒，暂不弹更新窗口");
+            ShowNotification(
+                "发现新版本",
+                $"设备电量 v{info.Version} 已发布（当前 v{UpdateService.GetCurrentVersionText()}），打开主窗口或右键托盘「发现新版本」即可更新。",
+                Forms.ToolTipIcon.Info);
+            return;
+        }
+
+        ShowUpdateDialog(info);
+    }
+
+    private void ShowUpdateDialog(UpdateInfo info)
+    {
+        if (_updateDialog != null)
+        {
+            try { _updateDialog.Activate(); } catch { }
+            return;
+        }
+        HidePopup();
+        CloseTrayMenu();
+
+        var dialog = new UpdateDialogWindow(info, UpdateService.GetCurrentVersionText());
+        _updateDialog = dialog;
+        dialog.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_updateDialog, dialog)) _updateDialog = null;
+        };
+        // 不使用 CenterOwner：主窗口位置可能偏下，会把弹窗带到屏幕外；统一居中于屏幕工作区
+        dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        dialog.ShowDialog();
+    }
+
+    private async Task CheckUpdatesManuallyAsync()
+    {
+        if (_manualCheckInProgress) return;
+        _manualCheckInProgress = true;
+        try
+        {
+            var info = await UpdateService.CheckManualAsync();
+            if (info != null)
+            {
+                UpdateService.SetPendingUpdate(info);
+                ShowUpdateDialog(info);
+                return;
+            }
+
+            var message = UpdateService.LastCheckMessage;
+            UpdateService.Log("[UI] 手动检查无更新可提示：" + message);
+            bool failed = message.Contains("失败") || message.Contains("异常") || message.Contains("无法") || message.Contains("解析");
+            ShowNotification(
+                "检查更新",
+                failed ? "检查更新失败，请稍后重试（详情见 update.log）"
+                    : (string.IsNullOrEmpty(message) ? "当前已是最新版本" : message),
+                Forms.ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            UpdateService.Log("[UI] 手动检查异常：" + ex.GetType().Name + ": " + ex.Message);
+        }
+        finally
+        {
+            _manualCheckInProgress = false;
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (_updateDialog != null)
+        {
+            try { _updateDialog.Close(); } catch { }
+        }
         UpdateService.StopAutoCheck();
         UpdateService.UpdateAvailable -= OnUpdateAvailable;
         if (_mouseHook != IntPtr.Zero)

@@ -66,8 +66,18 @@ public static class UpdateService
     private static bool _started;
     private static CancellationTokenSource? _cts;
 
-    /// <summary>自动检查发现新版本时触发（已回到 UI 线程）。P3 将在此弹出更新确认窗口。</summary>
+    /// <summary>自动检查发现新版本时触发（已回到 UI 线程）。P3 在此弹出更新确认窗口/托盘气泡。</summary>
     public static event Action<UpdateInfo>? UpdateAvailable;
+
+    /// <summary>当前已发现但尚未处理（未更新/未忽略/未以后再说）的新版本；用于托盘菜单显示「发现新版本」及静默自启后的延迟提示。</summary>
+    public static UpdateInfo? PendingUpdate { get; private set; }
+
+    /// <summary>最近一次检查的简要结果（写日志/手动检查无更新时托盘提示用）。</summary>
+    public static string LastCheckMessage { get; private set; } = "";
+
+    public static void SetPendingUpdate(UpdateInfo info) => PendingUpdate = info;
+
+    public static void ClearPendingUpdate() => PendingUpdate = null;
 
     public static string LogPath
     {
@@ -183,7 +193,8 @@ public static class UpdateService
             using var response = await Http.GetAsync(ApiLatestRelease, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                Log($"检查更新失败：HTTP {(int)response.StatusCode} {response.ReasonPhrase}");
+                LastCheckMessage = $"检查更新失败：HTTP {(int)response.StatusCode} {response.ReasonPhrase}";
+                Log(LastCheckMessage);
                 return null;
             }
 
@@ -191,21 +202,25 @@ public static class UpdateService
             var info = EvaluateReleaseJson(json, isManual, local, DateTime.UtcNow, out var skipReason);
             if (info == null)
             {
-                Log("检查更新：" + (skipReason ?? "无可用更新"));
+                LastCheckMessage = skipReason ?? "无可用更新";
+                Log("检查更新：" + LastCheckMessage);
                 return null;
             }
 
+            LastCheckMessage = $"发现新版本 v{info.Version}";
             Log($"发现新版本 v{info.Version}（当前 v{FormatVersion(local)}），exe={info.AssetUrl}，sha256={info.Sha256Url}"
                 + (info.IsIgnored ? "（该版本已被忽略，手动检查仍显示）" : ""));
             return info;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            Log("检查更新已取消");
+            LastCheckMessage = "检查更新已取消";
+            Log(LastCheckMessage);
             return null;
         }
         catch (Exception ex)
         {
+            LastCheckMessage = $"检查更新失败：{ex.GetType().Name}: {ex.Message}";
             Log($"检查更新异常：{ex.GetType().Name}: {ex.Message}");
             return null;
         }
@@ -420,7 +435,10 @@ public static class UpdateService
 
             var info = await CheckAsync(isManual: false, ct).ConfigureAwait(false);
             if (info != null)
+            {
+                PendingUpdate = info;
                 RaiseUpdateAvailable(info);
+            }
         }
         catch (Exception ex)
         {
@@ -439,6 +457,7 @@ public static class UpdateService
             var now = DateTime.UtcNow;
             if (now >= _lastManualCheckUtc && now - _lastManualCheckUtc < ManualDebounce)
             {
+                LastCheckMessage = "操作过于频繁，请稍后再试";
                 Log("手动检查更新过于频繁（30 秒防抖），忽略本次请求");
                 return null;
             }

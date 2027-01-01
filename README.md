@@ -17,19 +17,26 @@
 - 设备卡片：类型图标（🖱 ⌨ 🎧 🎮 🔌）+ 设备名 + 电池图标 + 电量百分比；点击卡片可展开详情（品牌 / 型号 / 类型 / 连接方式 / 蓝牙地址）
 - 电量分色：>60% 绿、20~60% 橙、<20% 红、未知灰（颜色随数值与配色方案变化）；充电中显示 ⚡
 - 分类筛选：全部 / 鼠标 / 键盘 / 耳机 / 手柄 / 其它，切换时卡片错峰滑入滑出；刷新时已有设备原地更新、新设备滑入
-- 每 60 秒自动刷新（底部显示「上次更新」时间），右下角「↻ 刷新」按钮（点击旋转 + 状态栏短暂高亮），也支持托盘菜单刷新
+- 每 60 秒自动刷新（底部状态栏显示「上次更新」时间与当前版本号 `vX.Y.Z`），右下角「↻ 刷新」按钮（点击旋转 + 状态栏短暂高亮），也支持托盘菜单刷新
 - 低电量提醒：设置里可开关「低电量通知」并选择阈值（低于 5% / 10% / 15% / 20%）；低于阈值时弹出通知；**每次启动应用后的首次刷新**凡低于阈值的设备必定提醒一次（多台合并为一条），运行中首次跌破阈值时每台提醒一次
+
+**自动更新**
+- 基于 GitHub Releases：启动 30 秒后自动检查一次，之后每 6 小时（自动检查间隔 ≥ 4 小时），也可从托盘右键菜单手动「检查更新」；发现新版本弹出确认窗口（标题显示新版本与当前版本、可滚动更新说明、[立即更新] [以后再说] [忽略此版本]）；下载中显示进度并可取消，SHA256 校验通过后由独立 `Updater.exe` 原地替换自身并重启
+- 设置面板可开关「自动检查更新」（默认开启）；「忽略此版本」只对该版本号生效，发布更高版本后自动恢复提示；「以后再说」同版本 24 小时内不再自动打扰
+- **v1.0.0 没有更新客户端**：已分发 v1.0.0 的用户需手动下载一次 `v1.1.0`，从 v1.1.0 起才具备自动同步能力
+- 更新日志：`%LOCALAPPDATA%\BatteryDisplay\update.log`；更新时注册表设置与 `%APPDATA%\BatteryDisplay\Rules.json` 不丢失，开机自启路径保持有效
 
 **系统托盘**
 - 数字徽章图标：单设备 = 实心胶囊（颜色随电量绿/橙/红/灰）；多设备 = 白底蓝框数量徽章；无设备 = 灰框 0
 - 悬停提示列出所有设备及电量
 - 左键单击：在托盘图标上方弹出电量列表（上滑 + 淡入 + 微缩放动效）
-- 右键单击：Telegram 风格紧凑圆角菜单（显示主窗口 / 刷新 / 退出，带图标，淡入淡出，跟随主题，从隐藏图标右下侧弹出）
+- 右键单击：Telegram 风格紧凑圆角菜单（显示主窗口 / 刷新 / 检查更新 / 退出，带图标，淡入淡出，跟随主题，从隐藏图标右下侧弹出；有新版本时「检查更新」显示为「发现新版本」）
 - 双击：显示主窗口；关闭主窗口只隐藏到托盘，不退出；程序单实例运行
 
 **设置面板（右下角 ⚙）**
 - iOS 分组列表风格：开机自启动（开关，开启后开机静默进托盘，带 `--autostart`）
 - 低电量通知（开关，开启后显示「提醒阈值」：低于 5% / 10% / 15% / 20%）
+- 自动检查更新（开关，默认开启；关闭后不再自动访问网络，手动「检查更新」仍可用）
 - 主题：浅色 / 深色 / 跟随系统
 - 深色背景（仅主题为深色时显示）：纯黑 / 深灰
 - 毛玻璃（开关）：打开设置时模糊主内容、托盘弹窗半透明表面
@@ -71,6 +78,43 @@ dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true 
 - 开机自启动：在设置面板开启（写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，带 `--autostart` 参数只进托盘）
 - 排查新设备：运行 `BatteryDisplay.exe --probe-hid`，查看生成的 `hid-probe.txt`
 
+## 自动更新
+
+本程序通过 GitHub Releases 获取新版本：启动 30 秒后自动检查一次（之后每 6 小时、间隔 ≥ 4 小时），也可在托盘右键菜单点「检查更新」；确认后后台下载、校验 SHA256、由独立更新器原地替换自身并重启，注册表设置与用户规则不受影响。
+
+**发布新版流程**（维护者）：
+
+1. 同步修改 `BatteryDisplay.csproj` 的四处版本号：`Version` / `AssemblyVersion` / `FileVersion` / `InformationalVersion`（例如 `1.2.0`）
+2. 更新根目录 `RELEASE_NOTES.md` 的更新说明
+3. 提交并推送 tag：`git tag v1.2.0 && git push origin v1.2.0`
+4. GitHub Actions（`.github/workflows/release.yml`）自动校验 tag 与 `<Version>` 一致（不一致会失败），按「先发布 Updater → 再发布主程序（内嵌 Updater）」顺序构建，生成 `BatteryDisplay.exe` 与 `BatteryDisplay.exe.sha256` 并创建 Release
+
+**本地手动发布兜底**（Actions 不可用时）：
+
+```powershell
+dotnet publish Updater/Updater.csproj -c Release -o Updater/bin/publish
+dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o BatteryDisplay/release
+$hash = (Get-FileHash BatteryDisplay/release/BatteryDisplay.exe -Algorithm SHA256).Hash.ToLower()
+"$hash  BatteryDisplay.exe" | Set-Content -Encoding ascii BatteryDisplay/release/BatteryDisplay.exe.sha256
+gh release create v1.2.0 BatteryDisplay/release/BatteryDisplay.exe BatteryDisplay/release/BatteryDisplay.exe.sha256 -F RELEASE_NOTES.md
+```
+
+> `gh` 需先 `gh auth login` 登录仓库所有者账号；`v1.0.0` 已发布，不要重发或覆盖；tag 与版本号只增不复用。
+
+**联网说明**：仅在本机读取设备电量信息；只有在自动检查更新（默认开启，可在设置中关闭）或手动点击「检查更新」时连接 GitHub（`api.github.com` / `github.com` / `objects.githubusercontent.com` / `release-assets.githubusercontent.com`）获取版本信息，不上传、不采集任何个人数据。
+
+**SmartScreen**：本程序暂未购买代码签名证书，首次运行或更新后 Windows SmartScreen 可能提示「已保护你的电脑」，点击「更多信息」→「仍要运行」即可。
+
+## 历史版本与回滚
+
+- 所有历史版本永久保留在 https://github.com/Pppp321587/BatteryDisplay/releases ，不会自动清理
+- 指定版本直链格式：`https://github.com/Pppp321587/BatteryDisplay/releases/download/v<版本号>/BatteryDisplay.exe`
+- 客户端只通过 GitHub API `/releases/latest` 获取最新版，**不会自动降级**；旧版需用户自行到 Releases 页下载
+- 手动装回旧版后会被提示升级到最新版：可在升级提示中点「忽略此版本」，或在设置中关闭「自动检查更新」
+- 本地回滚：程序目录下的 `BatteryDisplay.exe.bak` 保存最近一次更新前的版本，退出程序后把 `.bak` 改名为 `BatteryDisplay.exe` 即可恢复
+- draft / prerelease 不会被 `/releases/latest` 返回，可用于发布测试版
+- tag 与版本号只增不复用，保证每个历史版本都能精确下载
+
 ## 项目结构
 
 ```
@@ -78,6 +122,7 @@ App.xaml.cs                      # 入口：单实例、主题加载、托盘图
 MainWindow.xaml(.cs)             # 主界面：设备列表、分类动画、设置面板、主题过渡
 TrayMenuWindow.xaml(.cs)         # 托盘右键菜单（Telegram 风格圆角菜单）
 BatteryPopupWindow.xaml(.cs)     # 托盘左键电量弹窗（带弹出动效）
+UpdateDialogWindow.xaml(.cs)     # 发现新版本的确认/下载进度弹窗（跟随主题）
 Models/DeviceBattery.cs          # 设备数据模型、分类推断、颜色
 Services/
   BluetoothBatteryService.cs     # 枚举已连接 BLE 设备并读取电量/类型/厂商型号
@@ -92,6 +137,10 @@ Services/
   ThemeService.cs                # 主题/深色背景/毛玻璃/配色持久化与应用
   PaletteService.cs              # 电量颜色/强调色方案
   AutoStartService.cs            # 开机自启动注册表
+  UpdateService.cs               # 更新检查（GitHub Releases API）/ 下载校验 / 释放并启动更新器
+  UpdateSettings.cs              # 自动更新设置（AutoCheckUpdates / IgnoredUpdateVersion / Dismissed* / LastAutoCheckUtc）
+Updater/
+  Updater.csproj / Program.cs    # 独立更新器（控制台单文件：等待旧进程退出→备份→替换→重启）
 Controls/                        # BatteryIcon 等自定义控件
 Themes/                          # LightTheme / DarkTheme / DarkThemeApple 资源字典
 docs/                            # 需求、技术方案、设计规范、执行步骤、开发日志规范
