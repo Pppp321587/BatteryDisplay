@@ -144,6 +144,7 @@ public partial class App : System.Windows.Application
 
         // 主题：加载并应用（浅色/深色/跟随系统）
         ThemeService.Load();
+        UpdateSettings.Load();
         ThemeService.Apply();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
@@ -154,6 +155,10 @@ public partial class App : System.Windows.Application
         // 开机自启动时只进托盘，不显示主窗口
         if (!e.Args.Contains("--autostart"))
             _mainWindow.Show();
+
+        // 自动更新：启动延迟 30 秒首次检查，之后每 6 小时（后台任务，不阻塞界面）
+        UpdateService.UpdateAvailable += OnUpdateAvailable;
+        UpdateService.StartAutoCheck();
 
         _mouseProc = MouseHookProc;
         _mouseHook = SetWindowsHookEx(WhMouseLl, _mouseProc, GetModuleHandle(null), 0);
@@ -527,8 +532,18 @@ public partial class App : System.Windows.Application
         Shutdown();
     }
 
+    private void OnUpdateAvailable(UpdateInfo info)
+    {
+        // P1：仅写日志验证事件链路（事件已通过 Dispatcher 回到 UI 线程）；P3 将在此弹出更新确认弹窗
+        UpdateService.Log(
+            $"[UI] 收到新版本通知：v{info.Version}（当前 v{UpdateService.GetCurrentVersionText()}，" +
+            $"IsIgnored={info.IsIgnored}，UI线程={Dispatcher.CheckAccess()}）");
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        UpdateService.StopAutoCheck();
+        UpdateService.UpdateAvailable -= OnUpdateAvailable;
         if (_mouseHook != IntPtr.Zero)
         {
             UnhookWindowsHookEx(_mouseHook);

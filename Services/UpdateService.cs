@@ -1,0 +1,472 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net.Http;
+using System.Reflection;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace BatteryDisplay.Services;
+
+/// <summary>从 GitHub Releases 解析出的可用更新信息。</summary>
+public sealed class UpdateInfo
+{
+    /// <summary>远端版本号（不带前导 v，如 1.0.1）。</summary>
+    public string Version { get; init; } = "";
+    /// <summary>Release 的 tag 名（如 v1.0.1）。</summary>
+    public string TagName { get; init; } = "";
+    /// <summary>BatteryDisplay.exe 下载地址（browser_download_url）。</summary>
+    public string AssetUrl { get; init; } = "";
+    /// <summary>BatteryDisplay.exe.sha256 下载地址。</summary>
+    public string Sha256Url { get; init; } = "";
+    /// <summary>Release 更新说明（body）。</summary>
+    public string Notes { get; init; } = "";
+    /// <summary>仅在手动检查时可能为 true：该版本被用户忽略过（自动检查不会返回它）。</summary>
+    public bool IsIgnored { get; init; }
+}
+
+/// <summary>
+/// 自动更新检查（仅访问 GitHub Releases API）：
+/// - 启动后延迟 30 秒首次自动检查，之后每 6 小时一次；
+/// - 自动检查要求 UpdateSettings.AutoCheckUpdates 为 true 且距上次自动检查 ≥ 4 小时；
+/// - 手动检查忽略上述设置与间隔（仅 30 秒防抖），且不过滤「已忽略」版本（只标注 IsIgnored）；
+/// - 所有网络/解析异常都吞掉并写入 %LOCALAPPDATA%\BatteryDisplay\update.log，不影响启动与电量刷新。
+/// </summary>
+public static class UpdateService
+{
+    public const string GitHubOwner = "Pppp321587";
+    public const string GitHubRepo = "BatteryDisplay";
+    public const string ApiLatestRelease = "https://api.github.com/repos/Pppp321587/BatteryDisplay/releases/latest";
+    public const string ReleasesPageUrl = "https://github.com/Pppp321587/BatteryDisplay/releases";
+
+    private const string ExeAssetName = "BatteryDisplay.exe";
+    private const string ShaAssetName = "BatteryDisplay.exe.sha256";
+    private static readonly string[] AllowedDownloadHosts =
+    {
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "api.github.com",
+    };
+
+    private static readonly TimeSpan StartupDelay = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan AutoCheckEvery = TimeSpan.FromHours(6);
+    private static readonly TimeSpan MinAutoCheckGap = TimeSpan.FromHours(4);
+    private static readonly TimeSpan DismissDuration = TimeSpan.FromHours(24);
+    private static readonly TimeSpan ManualDebounce = TimeSpan.FromSeconds(30);
+
+    private static readonly HttpClient Http = CreateHttpClient();
+    private static readonly object LogLock = new();
+    private static readonly object ManualLock = new();
+    private static DateTime _lastManualCheckUtc = DateTime.MinValue;
+    private static bool _started;
+    private static CancellationTokenSource? _cts;
+
+    /// <summary>自动检查发现新版本时触发（已回到 UI 线程）。P3 将在此弹出更新确认窗口。</summary>
+    public static event Action<UpdateInfo>? UpdateAvailable;
+
+    public static string LogPath
+    {
+        get
+        {
+            try
+            {
+                return Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "BatteryDisplay",
+                    "update.log");
+            }
+            catch
+            {
+                return Path.Combine(AppContext.BaseDirectory, "update.log");
+            }
+        }
+    }
+
+    /// <summary>追加写更新日志（失败静默）。</summary>
+    public static void Log(string message)
+    {
+        try
+        {
+            var path = LogPath;
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            lock (LogLock)
+            {
+                File.AppendAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}");
+            }
+        }
+        catch { }
+    }
+
+    private static HttpClient CreateHttpClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("BatteryDisplay-Updater");
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        return client;
+    }
+
+    // ── 版本读取与比较 ──────────────────────────────────────────────
+
+    /// <summary>当前程序版本：优先 AssemblyInformationalVersion，其次 exe 的 FileVersion；统一归一化为四段。</summary>
+    public static Version GetCurrentVersion()
+    {
+        try
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            var informational = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (TryParseVersion(informational, out var version)) return version;
+
+            // 单文件发布下 Assembly.Location 为空，改读当前进程 exe 的 FileVersion；
+            // 通过 dotnet 运行（开发/测试）时 ProcessPath 是 dotnet.exe，不采用其版本
+            var processPath = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(processPath)
+                && File.Exists(processPath)
+                && !Path.GetFileNameWithoutExtension(processPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            {
+                var fileVersion = FileVersionInfo.GetVersionInfo(processPath).FileVersion;
+                if (TryParseVersion(fileVersion, out version)) return version;
+            }
+        }
+        catch { }
+        return new Version(0, 0, 0, 0);
+    }
+
+    public static string GetCurrentVersionText() => FormatVersion(GetCurrentVersion());
+
+    /// <summary>
+    /// 解析版本字符串：去掉前导 v 与 +commit 后缀，按 System.Version 解析并归一化为四段（缺省段补 0），
+    /// 避免 "1.0.0"（三段）与 FileVersion "1.0.0.0"（四段）直接比较时大小关系出错。
+    /// </summary>
+    public static bool TryParseVersion(string? text, out Version version)
+    {
+        version = new Version(0, 0, 0, 0);
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var s = text.Trim();
+        int plus = s.IndexOf('+');
+        if (plus >= 0) s = s[..plus];
+        s = s.TrimStart('v', 'V');
+        if (!Version.TryParse(s, out var parsed)) return false;
+        version = new Version(
+            Math.Max(parsed.Major, 0),
+            Math.Max(parsed.Minor, 0),
+            Math.Max(parsed.Build, 0),
+            Math.Max(parsed.Revision, 0));
+        return true;
+    }
+
+    public static string FormatVersion(Version version)
+    {
+        if (version.Revision > 0)
+            return $"{version.Major}.{version.Minor}.{version.Build}.{version.Revision}";
+        return $"{version.Major}.{version.Minor}.{version.Build}";
+    }
+
+    // ── 检查逻辑 ────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 检查最新 Release。isManual=true 用于手动「检查更新」：不过滤已忽略/已推迟版本，只设置 IsIgnored 标记。
+    /// 任何异常都在内部吞掉写日志并返回 null。
+    /// </summary>
+    public static async Task<UpdateInfo?> CheckAsync(bool isManual, CancellationToken ct = default)
+    {
+        try
+        {
+            var local = GetCurrentVersion();
+            Log($"开始检查更新（{(isManual ? "手动" : "自动")}，当前版本 v{FormatVersion(local)}）");
+
+            using var response = await Http.GetAsync(ApiLatestRelease, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                Log($"检查更新失败：HTTP {(int)response.StatusCode} {response.ReasonPhrase}");
+                return null;
+            }
+
+            var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var info = EvaluateReleaseJson(json, isManual, local, DateTime.UtcNow, out var skipReason);
+            if (info == null)
+            {
+                Log("检查更新：" + (skipReason ?? "无可用更新"));
+                return null;
+            }
+
+            Log($"发现新版本 v{info.Version}（当前 v{FormatVersion(local)}），exe={info.AssetUrl}，sha256={info.Sha256Url}"
+                + (info.IsIgnored ? "（该版本已被忽略，手动检查仍显示）" : ""));
+            return info;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            Log("检查更新已取消");
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Log($"检查更新异常：{ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 纯逻辑：解析 /releases/latest 的 JSON 并按版本、忽略版本、24 小时「以后再说」规则评估。
+    /// 返回 null 时 skipReason 说明原因（写日志用）。
+    /// </summary>
+    internal static UpdateInfo? EvaluateReleaseJson(
+        string json,
+        bool isManual,
+        Version localVersion,
+        DateTime utcNow,
+        out string? skipReason)
+    {
+        skipReason = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                skipReason = "响应不是 JSON 对象";
+                return null;
+            }
+
+            var tag = root.TryGetProperty("tag_name", out var tagEl) && tagEl.ValueKind == JsonValueKind.String
+                ? tagEl.GetString() ?? ""
+                : "";
+            if (!TryParseVersion(tag, out var remote))
+            {
+                skipReason = $"无法解析 tag_name：{tag}";
+                return null;
+            }
+
+            var versionText = FormatVersion(remote);
+            if (remote <= localVersion)
+            {
+                skipReason = $"已是最新（远端 v{versionText}，本地 v{FormatVersion(localVersion)}）";
+                return null;
+            }
+
+            string exeUrl = "";
+            string shaUrl = "";
+            if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var asset in assets.EnumerateArray())
+                {
+                    if (asset.ValueKind != JsonValueKind.Object) continue;
+                    var name = asset.TryGetProperty("name", out var nameEl) && nameEl.ValueKind == JsonValueKind.String
+                        ? nameEl.GetString() ?? ""
+                        : "";
+                    var url = asset.TryGetProperty("browser_download_url", out var urlEl) && urlEl.ValueKind == JsonValueKind.String
+                        ? urlEl.GetString() ?? ""
+                        : "";
+                    if (name.Equals(ExeAssetName, StringComparison.OrdinalIgnoreCase))
+                        exeUrl = url;
+                    else if (name.Equals(ShaAssetName, StringComparison.OrdinalIgnoreCase))
+                        shaUrl = url;
+                }
+            }
+            if (string.IsNullOrEmpty(exeUrl) || string.IsNullOrEmpty(shaUrl))
+            {
+                skipReason = $"Release v{versionText} 缺少资产（{ExeAssetName} 或 {ShaAssetName}）";
+                return null;
+            }
+            if (!IsAllowedDownloadUrl(exeUrl) || !IsAllowedDownloadUrl(shaUrl))
+            {
+                skipReason = $"Release v{versionText} 的资产 URL 不在允许的 GitHub 域名内";
+                return null;
+            }
+
+            // 忽略版本：只针对特定版本号；之后发布更高版本自动恢复提示
+            bool ignoredVersion = TryParseVersion(UpdateSettings.IgnoredUpdateVersion, out var ignored)
+                                  && ignored == remote;
+            if (!isManual)
+            {
+                if (ignoredVersion)
+                {
+                    skipReason = $"v{versionText} 已被忽略，自动检查跳过";
+                    return null;
+                }
+
+                // 「以后再说」：同一版本 24 小时内仅自动检查跳过；手动检查不受影响
+                if (UpdateSettings.DismissedVersion.Length > 0
+                    && TryParseVersion(UpdateSettings.DismissedVersion, out var dismissed)
+                    && dismissed == remote
+                    && TryParseUtc(UpdateSettings.DismissedAtUtc, out var dismissedAt)
+                    && utcNow >= dismissedAt
+                    && utcNow - dismissedAt < DismissDuration)
+                {
+                    skipReason = $"v{versionText} 在 24 小时内已选择「以后再说」，自动检查跳过";
+                    return null;
+                }
+            }
+
+            var notes = root.TryGetProperty("body", out var bodyEl) && bodyEl.ValueKind == JsonValueKind.String
+                ? bodyEl.GetString() ?? ""
+                : "";
+
+            return new UpdateInfo
+            {
+                Version = versionText,
+                TagName = tag,
+                AssetUrl = exeUrl,
+                Sha256Url = shaUrl,
+                Notes = notes,
+                IsIgnored = isManual && ignoredVersion,
+            };
+        }
+        catch (JsonException ex)
+        {
+            skipReason = "解析 Release JSON 失败：" + ex.Message;
+            return null;
+        }
+        catch (Exception ex)
+        {
+            skipReason = $"评估 Release 失败：{ex.GetType().Name}: {ex.Message}";
+            return null;
+        }
+    }
+
+    private static bool IsAllowedDownloadUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (!uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)) return false;
+        foreach (var host in AllowedDownloadHosts)
+        {
+            if (uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    private static bool TryParseUtc(string? text, out DateTime utc)
+    {
+        utc = default;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        if (!DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto))
+            return false;
+        utc = dto.UtcDateTime;
+        return true;
+    }
+
+    // ── 触发与调度 ──────────────────────────────────────────────────
+
+    /// <summary>
+    /// 启动自动检查调度：启动 30 秒后首次检查，之后每 6 小时一次（后台任务，不阻塞 UI）。
+    /// 需在 App 启动时调用一次。
+    /// </summary>
+    public static void StartAutoCheck()
+    {
+        if (_started) return;
+        _started = true;
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        Log("自动检查已启动：启动 30 秒后首次检查，之后每 6 小时（自动检查间隔 ≥ 4 小时）");
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(StartupDelay, token).ConfigureAwait(false);
+                while (!token.IsCancellationRequested)
+                {
+                    await RunAutoCheckOnceAsync(token).ConfigureAwait(false);
+                    try
+                    {
+                        await Task.Delay(AutoCheckEvery, token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                Log("自动检查调度异常：" + ex.GetType().Name + ": " + ex.Message);
+            }
+        });
+    }
+
+    public static void StopAutoCheck()
+    {
+        try { _cts?.Cancel(); } catch { }
+    }
+
+    private static async Task RunAutoCheckOnceAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (!UpdateSettings.AutoCheckUpdates)
+            {
+                Log("自动检查更新已在设置中关闭，跳过本次检查");
+                return;
+            }
+
+            var now = DateTime.UtcNow;
+            if (TryParseUtc(UpdateSettings.LastAutoCheckUtc, out var lastUtc)
+                && now >= lastUtc
+                && now - lastUtc < MinAutoCheckGap)
+            {
+                Log($"距上次自动检查不足 4 小时（上次 {lastUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}），跳过本次检查");
+                return;
+            }
+
+            // 发起请求前先记录时间：即使失败/限流也遵守 ≥ 4 小时间隔，避免耗尽 GitHub 匿名 API 配额
+            UpdateSettings.LastAutoCheckUtc = now.ToString("o");
+            UpdateSettings.Save();
+
+            var info = await CheckAsync(isManual: false, ct).ConfigureAwait(false);
+            if (info != null)
+                RaiseUpdateAvailable(info);
+        }
+        catch (Exception ex)
+        {
+            Log("自动检查异常：" + ex.GetType().Name + ": " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 手动「检查更新」入口（忽略自动检查开关与 4 小时间隔，仅 30 秒防抖）。
+    /// 不分发 UpdateAvailable 事件，由调用方直接使用返回值弹出确认界面。
+    /// </summary>
+    public static async Task<UpdateInfo?> CheckManualAsync(CancellationToken ct = default)
+    {
+        lock (ManualLock)
+        {
+            var now = DateTime.UtcNow;
+            if (now >= _lastManualCheckUtc && now - _lastManualCheckUtc < ManualDebounce)
+            {
+                Log("手动检查更新过于频繁（30 秒防抖），忽略本次请求");
+                return null;
+            }
+            _lastManualCheckUtc = now;
+        }
+        return await CheckAsync(isManual: true, ct).ConfigureAwait(false);
+    }
+
+    private static void RaiseUpdateAvailable(UpdateInfo info)
+    {
+        try
+        {
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.HasShutdownStarted)
+            {
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { UpdateAvailable?.Invoke(info); }
+                    catch (Exception ex) { Log("UpdateAvailable 订阅者异常：" + ex.Message); }
+                }));
+            }
+            else
+            {
+                UpdateAvailable?.Invoke(info);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log("通知 UI 失败：" + ex.Message);
+        }
+    }
+}
